@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="id"><head><!--kepala-->
+<title>{{merek}}: nonton bareng dari mana saja</title><meta name="description" content="Nonton Netflix, YouTube, Disney+, HBO Max, dan lainnya bareng teman. Semua layar serempak, sambil chat, ngobrol, atau menyalakan kamera."><link rel="stylesheet" href="/shared/panel/panel.css"></head>
+<body class="beranda">
+<!--atas-->
+<main id="content">
+<section class="hero" aria-labelledby="judul"><div class="wadah">
+  <h1 id="judul">Beda kota, <span>tetap sebelahan.</span></h1>
+  <div class="hero-ajak"><p>Nonton bareng teman langsung dari browser, tanpa memasang apa pun. Pilih filmnya, kirim link-nya, lalu putar di detik yang sama.</p>
+    <p class="aksi"><a class="tombol" href="/start">Mulai party</a><a class="tombol garis" href="#c">Lihat caranya</a></p></div>
+  <div class="deret" id="deret" role="group" translate="no"></div>
+  <p class="kabar" id="kabar" role="status">Geser satu jendela supaya tertinggal. Tekan salah satu untuk menjeda semuanya.</p>
+</div></section>
+
+<section class="bagian lembut" aria-labelledby="l"><div class="wadah">
+  <div class="kepala-bagian"><h2 id="l">Pakai akun yang sudah kamu punya</h2><p>Setiap orang masuk ke akunnya sendiri di situs resmi layanannya. Kami tidak pernah meminta kata sandinya.</p></div>
+  <ul class="petak-logo" id="petak-logo"></ul>
+</div></section>
+
+<section class="bagian" aria-labelledby="c"><div class="wadah">
+  <div class="kepala-bagian"><h2 id="c">Tiga langkah sampai film mulai</h2><p>Satu orang memulai party. Yang lain cukup membuka link.</p></div>
+  <ol class="langkah">
+    <li><div class="petak petak-buka" aria-hidden="true" translate="no"><div class="bilah"><i></i><span>Ruang party</span></div>
+        <div class="tonton"><canvas id="film-buka"></canvas><div class="pop"><strong>Melaju di Senja</strong><span>Ruang partymu sudah jadi.</span></div></div></div>
+      <h3>Pilih tontonan</h3><p>Klik layanannya, lalu pilih video atau filmnya. Ruang partymu langsung jadi.</p></li>
+    <li><div class="petak petak-kirim" aria-hidden="true" translate="no"><div class="grup"><span><i data-kursi="0"></i><i data-kursi="2"></i><i data-kursi="3"></i></span><b>Nonton malam Minggu</b></div>
+        <div class="obrolan"><p>filmnya udah siap<br><u>/join/malamminggu</u></p><p class="lain"><i data-kursi="2"></i>otw, bikin popcorn dulu</p><p class="lain"><i data-kursi="3"></i>bentar, lagi masuk akun</p><p class="lain"><i data-kursi="2"></i>aku duduk di tengah ya</p></div></div>
+      <h3>Bagikan link</h3><p>Kirim ke grup chat, atau undang teman {{merek}} kamu dengan sekali klik.</p></li>
+    <li><div class="petak petak-datang" aria-hidden="true" translate="no"><div class="deret kecil" id="deret-datang"></div></div>
+      <h3>Nonton serempak</h3><p>YouTube berjalan serempak sendiri. Di Netflix dan lainnya, ada hitung mundur supaya semua menekan putar bersamaan.</p></li>
+  </ol>
+</div></section>
+
+<section class="bagian gelap" aria-labelledby="k"><div class="wadah">
+  <div class="kepala-bagian"><h2 id="k">Ngobrol tanpa ketinggalan adegan</h2><p>Ini panel party yang sebenarnya, jadi silakan dicoba. Kameranya hanya gambar, dan yang kamu ketik tidak dikirim ke mana pun.</p></div>
+  <div class="coba-isi"><button class="coba-film" id="coba-film" type="button" aria-label="Jeda film contoh"><canvas id="film-coba"></canvas><span class="tanda" id="tanda" hidden></span></button><div class="coba-panel"><div id="contoh"></div></div></div>
+</div></section>
+
+<section class="bagian" aria-labelledby="t"><div class="wadah">
+  <div class="kepala-bagian"><h2 id="t">Yang sering ditanyakan</h2><p>Soal waktu putar, panel melayang, dan kamera dijelaskan lebih lengkap di <a href="/help">halaman Bantuan</a>.</p></div>
+  <div class="tanya">
+    <div><h3>Apa semua orang perlu akun Netflix sendiri?</h3><p>Ya. Setiap orang menonton dengan akun yang memang boleh dia pakai, dan {{merek}} menyamakan waktunya. Party YouTube tidak butuh akun YouTube.</p></div>
+    <div><h3>Filmnya diputar di mana?</h3><p>YouTube diputar di ruang party. Netflix dan lainnya terbuka di tabnya sendiri, dan panel party melayang di atasnya. Kata sandinya tidak pernah lewat {{merek}}.</p></div>
+    <div><h3>Bisa dipakai di HP?</h3><p>Bisa, langsung dari browser HP. Untuk Netflix dan lainnya, putar filmnya di TV atau laptop dan pakai HP untuk partynya.</p></div>
+    <div><h3>Berapa orang yang bisa ikut?</h3><p>Sampai 30 orang per party, dengan paling banyak 8 orang menyalakan kamera atau mikrofon sekaligus.</p></div>
+    <div><h3>Kenapa temanku tidak menemukan film pilihanku?</h3><p>Isi katalog berbeda di tiap negara dan paket. Pilih film yang bisa dibuka semua orang.</p></div>
+    <div><h3>Bisa pakai bahasa lain?</h3><p>Bisa. Tekan Bahasa di bagian atas halaman dan pilih dari 240 lebih bahasa, diterjemahkan oleh Google Translate.</p></div>
+  </div></div></section>
+
+<section class="penutup" aria-labelledby="p"><div class="wadah"><div class="ajakan"><h2 id="p">Ada satu kursi untukmu</h2><a class="tombol" href="/start">Mulai party</a></div>
+  <div class="bangku" id="bangku" aria-hidden="true"></div></div></section>
+</main>
+<!--bawah-->
+<script type="module" src="/js/beranda.js"></script>
+</body></html>

@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="id"><head><!--kepala-->
+<!--firebase-->
+<title>Akun {{merek}} kamu</title><meta name="description" content="Atur akun {{merek}} kamu."><meta name="robots" content="noindex"></head>
+<body>
+<!--atas-->
+<main id="content">
+<div class="kepala-halaman"><div class="wadah"><h1>Akun</h1><p>Masuk sebagai <span id="surel" translate="no"></span></p></div></div>
+<div class="wadah baris-isi atur"><section><div><h2>Nama dan siluet</h2><p>Yang dilihat teman saat kamu ikut party.</p></div><form data-api="/api/saya" data-tetap novalidate><div class="kolom"><label for="name">Nama</label><input id="name" name="name" type="text" autocomplete="nickname" required data-kosong="Isi namamu." aria-describedby="name-g" maxlength="24"><p class="galat" id="name-g"></p></div><fieldset><legend>Siluet</legend><div class="pilih-duduk" id="duduk"></div></fieldset><p class="galat umum" role="alert"></p><button class="tombol" type="submit">Simpan perubahan</button><p class="berhasil" role="status"></p></form></section>
+<section id="sandi"><div><h2>Kata sandi</h2><p>Kalau diganti, kamu akan keluar dari semua perangkat lain dan mendapat kode pemulihan baru.</p></div><form data-api="/api/sandi" novalidate><div class="kolom"><label for="old">Kata sandi sekarang</label><input id="old" name="old" type="password" autocomplete="current-password" required data-kosong="Isi kata sandimu yang sekarang." aria-describedby="old-g"><p class="galat" id="old-g"></p></div><div class="kolom"><label for="baru">Kata sandi baru</label><input id="baru" name="password" type="password" autocomplete="new-password" required data-kosong="Buat kata sandi baru." minlength="8" maxlength="200" aria-describedby="password-g"><p class="galat" id="password-g"></p></div><p class="galat umum" role="alert"></p><button class="tombol garis" type="submit">Ganti kata sandi</button></form></section>
+<section><div><h2>Teman</h2><p>Lihat siapa yang online, jawab permintaan, dan ambil link pertemananmu.</p></div><a class="tombol garis" href="/friends">Buka daftar teman</a></section>
+<section><div><h2>Keluar</h2><p>Kamu keluar di browser ini saja.</p></div><button class="tombol garis" id="keluar" type="button">Keluar</button></section>
+<section><div><h2>Hapus akun</h2><p>Akunmu dan semua data tentangmu dihapus permanen. Ini tidak bisa dibatalkan.</p></div><details class="hapus" id="hapus"><summary>Saya mau menghapus akun</summary><form data-api="/api/hapus-akun" data-lanjut="/" novalidate><div class="kolom"><label for="yakin">Isi kata sandi untuk memastikan</label><input id="yakin" name="password" type="password" autocomplete="current-password" required data-kosong="Isi kata sandimu."></div><p class="galat umum" role="alert"></p><button class="tombol" type="submit">Hapus akun saya</button></form></details></section></div>
+</main>
+<!--bawah-->
+<script type="module" src="/js/akun.js"></script>
+</body></html>

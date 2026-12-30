@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="id"><head><!--kepala-->
+<title>Atur ulang kata sandi {{merek}}</title><meta name="description" content="Buat kata sandi baru dengan kode pemulihanmu."><meta name="robots" content="noindex"></head>
+<body>
+<!--atas-->
+<main id="content" class="belah wadah">
+<section class="formulir"><h1>Buat kata sandi baru</h1><p>Siapkan kode pemulihan yang kamu simpan saat membuat akun.</p>
+<form data-api="/api/pulihkan" novalidate><div class="kolom"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required data-kosong="Isi emailmu." aria-describedby="email-g"><p class="galat" id="email-g"></p></div><div class="kolom"><label for="code">Kode pemulihan</label><p class="petunjuk" id="code-p">Empat kelompok huruf dan angka, seperti <span translate="no">abcd-efgh-jk23-mn45</span>.</p><input id="code" name="code" type="text" autocomplete="off" required data-kosong="Isi kode pemulihanmu." aria-describedby="code-p code-g"><p class="galat" id="code-g"></p></div><div class="kolom"><label for="password">Kata sandi baru</label><p class="petunjuk" id="password-p">Minimal 8 karakter.</p><input id="password" name="password" type="password" autocomplete="new-password" required data-kosong="Buat kata sandi baru." aria-describedby="password-p password-g" minlength="8" maxlength="200"><p class="galat" id="password-g"></p></div><p class="galat umum" role="alert"></p><button class="tombol" type="submit">Simpan kata sandi baru</button></form>
+<p><a href="/sign-in">Kembali ke halaman masuk</a></p></section>
+<div class="bingkai"><div class="deret" id="sebelah" aria-hidden="true" translate="no"></div></div>
+</main>
+<!--bawah-->
+<script type="module" src="/js/belah.js"></script><script type="module" src="/js/akun-form.js"></script>
+</body></html>

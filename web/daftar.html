@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="id"><head><!--kepala-->
+<!--firebase-->
+<title>Buat akun {{merek}}</title><meta name="description" content="Buat akun {{merek}} gratis untuk memulai dan ikut party nonton."></head>
+<body>
+<!--atas-->
+<main id="content" class="belah wadah">
+<section class="formulir"><h1>Buat akunmu</h1><p>Satu akun {{merek}} untuk semua party. Akun Netflix dan layanan lainnya tetap terpisah.</p>
+<!--google-->
+<form data-api="/api/daftar" novalidate><fieldset><legend>Pilih siluetmu</legend><p class="petunjuk">Ini yang dilihat teman saat kameramu mati.</p><div class="pilih-duduk" id="siluet"></div></fieldset><div class="kolom"><label for="name">Nama</label><p class="petunjuk" id="name-p">Terlihat oleh semua orang di party.</p><input id="name" name="name" type="text" autocomplete="nickname" required data-kosong="Isi namamu." aria-describedby="name-p name-g" maxlength="24"><p class="galat" id="name-g"></p></div><div class="kolom"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required data-kosong="Isi emailmu." aria-describedby="email-g"><p class="galat" id="email-g"></p></div><div class="kolom"><label for="password">Kata sandi</label><p class="petunjuk" id="password-p">Minimal 8 karakter. Jangan pakai kata sandi Netflix-mu.</p><input id="password" name="password" type="password" autocomplete="new-password" required data-kosong="Buat kata sandi." aria-describedby="password-p password-g" minlength="8" maxlength="200"><p class="galat" id="password-g"></p></div><p class="galat umum" role="alert"></p><button class="tombol" type="submit">Buat akun</button></form>
+<p>Sudah punya akun? <a data-bawa href="/sign-in">Masuk</a></p></section>
+<div class="bingkai"><div class="deret" id="sebelah" aria-hidden="true" translate="no"></div></div>
+</main>
+<!--bawah-->
+<script type="module" src="/js/belah.js"></script><script type="module" src="/js/google.js"></script><script type="module" src="/js/akun-form.js"></script>
+</body></html>

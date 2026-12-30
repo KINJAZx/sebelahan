@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="id"><head><!--kepala-->
+<!--firebase-->
+<title>Masuk ke {{merek}}</title><meta name="description" content="Masuk ke akun {{merek}} kamu."><meta name="robots" content="noindex"></head>
+<body>
+<!--atas-->
+<main id="content" class="belah wadah">
+<section class="formulir"><h1>Masuk ke {{merek}}</h1><p>Ini akun {{merek}}, bukan akun Netflix. Akun layanan streaming dipakai nanti, di situsnya masing-masing.</p>
+<!--google-->
+<form data-api="/api/masuk" novalidate><div class="kolom"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required data-kosong="Isi emailmu." aria-describedby="email-g"><p class="galat" id="email-g"></p></div><div class="kolom"><label for="password">Kata sandi</label><input id="password" name="password" type="password" autocomplete="current-password" required data-kosong="Isi kata sandimu." aria-describedby="password-g"><p class="galat" id="password-g"></p></div><p class="galat umum" role="alert"></p><button class="tombol" type="submit">Masuk</button></form>
+<p><a href="/reset-password">Lupa kata sandi?</a></p><p>Baru di {{merek}}? <a data-bawa href="/sign-up">Buat akun</a></p></section>
+<div class="bingkai"><div class="deret" id="sebelah" aria-hidden="true" translate="no"></div></div>
+</main>
+<!--bawah-->
+<script type="module" src="/js/belah.js"></script><script type="module" src="/js/google.js"></script><script type="module" src="/js/akun-form.js"></script>
+</body></html>

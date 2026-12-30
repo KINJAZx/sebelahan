@@ -1,0 +1,26 @@
+{
+  "name": "sebelahan",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Nonton bareng: video serempak, dengan chat, kamera, dan mikrofon.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "build:firebase": "node scripts/build-firebase.js",
+    "test": "node --test --test-timeout=20000 --test-force-exit \"tests/unit/*.test.js\"",
+    "test:e2e": "node tests/e2e/run.js"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@fontsource-variable/mona-sans": "^6.0.1",
+    "@fontsource-variable/onest": "^6.0.1",
+    "esbuild": "^0.28.2",
+    "firebase": "^13.5.1",
+    "puppeteer-core": "^26.3.0"
+  }
+}

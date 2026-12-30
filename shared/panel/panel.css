@@ -1,0 +1,105 @@
+.nb { --lapangan: #48111F; --malam: #2E0713; --dalam: #1E0610; --kain: #F5F7FC; --kursi: #FF5C2E; --petromaks: #A9D0FF; --tinta: #1E0610; --pucat: #D8B9C2; --keluar: cubic-bezier(.23, 1, .32, 1);
+  container: panel / size; position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; box-sizing: border-box; color-scheme: dark;
+  background: var(--malam); color: var(--kain); font: 450 15.500px/1.45 "Onest", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+.nb *, .nb *::before { box-sizing: border-box; }
+.nb [hidden] { display: none !important; }
+.nb p, .nb h2, .nb ul, .nb form { margin: 0; padding: 0; } .nb h2 { color: inherit; }
+.nb button, .nb input { font: inherit; color: inherit; }
+.nb button { cursor: pointer; border: 0; background: none; transition: background-color 150ms ease, color 150ms ease, transform 150ms var(--keluar); }
+.nb button:active { transform: scale(.96); }
+.nb button:disabled { opacity: .5; cursor: progress; }
+.nb :focus-visible { outline: 3px solid var(--petromaks); outline-offset: 2px; }
+.nb-icon { width: 20px; height: 20px; flex: none; }
+
+.nb-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 14px 12px 16px; }
+.nb-top > div { min-width: 0; }
+.nb-title { font: 800 18px/1.2 "Mona Sans", sans-serif; font-stretch: 108%; letter-spacing: -.012em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.nb-state { display: flex; align-items: center; gap: 7px; margin-top: 2px !important; font-size: 13px; color: var(--pucat); }
+.nb-state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--pucat); flex: none; } .nb[data-status="online"] .nb-state::before { background: #7BD88F; } .nb[data-status="retry"] .nb-state { color: var(--petromaks); } .nb[data-status="retry"] .nb-state::before { background: var(--petromaks); }
+.nb .nb-copy { display: flex; align-items: center; gap: 6px; flex: none; min-height: 42px; padding: 0 13px; border-radius: 10px; background: var(--petromaks); color: var(--tinta); font-weight: 700; } .nb .nb-copy:hover { background: #C6E0FF; }
+
+/* Sampai empat orang: satu baris pas. Lima sampai delapan: dua baris pas. Lebih dari itu, atau panel pendek: digeser ke samping. */
+.nb .nb-seats { list-style: none; flex: none; display: grid; grid-template-columns: repeat(var(--kolom, 4), minmax(0, 1fr)); gap: 10px 8px; padding: 4px 16px 14px; overflow: auto hidden; scrollbar-width: thin; scrollbar-color: #6B2B3C transparent; }
+.nb .nb-seats[data-susun="geser"] { grid-template-columns: none; grid-template-rows: repeat(2, auto); grid-auto-flow: column; grid-auto-columns: 22%; }
+.nb-seats li { position: relative; min-width: 0; text-align: start; }
+.nb-frame { position: relative; aspect-ratio: 1; overflow: hidden; border-radius: 10px; background: var(--dalam); } .nb-seats[data-lebar] .nb-frame { aspect-ratio: 4/3; }
+.nb-art, .nb-art svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.nb-frame video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: var(--dalam); }
+.nb-seats .is-me video { transform: scaleX(-1); }
+.nb-mic { position: absolute; right: 5px; bottom: 5px; }
+.nb-mic svg { width: 24px; height: 24px; padding: 4px; background: var(--petromaks); color: var(--tinta); border-radius: 7px; display: block; }
+.nb-name { display: block; margin-top: 6px; font-size: 13px; font-weight: 700; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nb-flag { display: block; font-size: 13px; line-height: 1.25; color: var(--pucat); }
+.nb-seats .is-off .nb-frame { opacity: .4; }
+.nb-pop { position: absolute; left: 50%; top: 4%; width: 64px; pointer-events: none; animation: nb-pop 1.8s cubic-bezier(.23, 1, .32, 1) both; z-index: 2; } .nb-reaksi { display: block; width: 100%; height: auto; overflow: visible; }
+@keyframes nb-pop { 0% { transform: translate(-50%, 26px) scale(.35) rotate(-14deg); opacity: 0; } 12% { opacity: 1; } 22% { transform: translate(-50%, -6px) scale(1.14) rotate(6deg); } 34% { transform: translate(-50%, 0) scale(1); } 80% { opacity: 1; transform: translate(-50%, 0) scale(1); } 100% { transform: translate(-50%, -10px) scale(.96); opacity: 0; } }
+
+.nb .nb-sound { margin: 0 16px 10px; min-height: 44px; border-radius: 10px; background: var(--petromaks); color: var(--tinta); font-weight: 700; }
+.nb-log { flex: 1; min-height: 90px; overflow-y: auto; overscroll-behavior: contain; padding: 18px 16px 6px; background: var(--dalam); display: flex; flex-direction: column; gap: 12px; scrollbar-width: thin; scrollbar-color: #6B2B3C transparent; mask-image: linear-gradient(transparent, #000 18px); }
+.nb-log > :first-child { margin-top: auto; }
+.nb-msg { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 10px; }
+.nb-msg .nb-seat { width: 34px; height: 34px; border-radius: 8px; }
+.nb-who { font-size: 13px; font-weight: 700; color: var(--pucat); }
+.nb-msg.is-me .nb-who { color: var(--petromaks); }
+.nb-text { overflow-wrap: anywhere; white-space: pre-wrap; }
+.nb-text + .nb-text { padding-top: 4px; }
+.nb-sys { font-size: 13px; color: var(--pucat); }
+.nb-typing { background: var(--dalam); color: var(--pucat); font-size: 13px; height: 24px; padding: 0 16px !important; flex: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.nb-reacts { display: flex; flex: none; justify-content: space-between; padding: 6px 12px 0; background: var(--dalam); }
+.nb .nb-reacts button { width: 48px; height: 48px; padding: 7px; border-radius: 10px; }
+.nb .nb-reacts button:hover { background: var(--lapangan); }
+.nb .nb-reacts button:active { transform: scale(.88); }
+.nb .nb-form { position: relative; flex: none; padding: 8px 14px; }
+.nb .nb-form input { width: 100%; height: 50px; padding-block: 0; padding-inline: 16px 106px; border: 0; border-radius: 10px; background: var(--lapangan); color: var(--kain); } .nb .nb-form input:focus { outline: 2px solid var(--petromaks); outline-offset: 0; }
+.nb-form input::placeholder { color: var(--pucat); opacity: 1; }
+.nb .nb-send { position: absolute; inset-inline-end: 19px; top: 13px; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border-radius: 10px; background: var(--kursi); color: var(--tinta); } .nb .nb-send:hover { background: #FF7A52; }
+.nb-tools { display: flex; flex: none; gap: 6px; padding: 2px 14px 14px; }
+.nb .nb-tool { flex: 1; min-width: 0; min-height: 58px; padding: 8px 2px; display: grid; justify-items: center; align-content: center; gap: 4px; font-size: 13px; font-weight: 600; border-radius: 10px; }
+.nb .nb-tool:hover { background: var(--lapangan); }
+.nb .nb-tool[aria-pressed="true"] { background: var(--petromaks); color: var(--tinta); }
+.nb-tool:focus-visible { outline-offset: -3px !important; }
+.nb-note { position: absolute; left: 14px; right: 14px; bottom: 84px; padding: 13px 15px !important; border-radius: 10px; background: var(--kain); color: var(--tinta); font-weight: 600; overflow-wrap: anywhere; z-index: 3; box-shadow: 0 12px 30px rgb(0 0 0 / .4); }
+.nb-aksi { display: flex; flex: none; gap: 8px; }
+.nb .nb-tutup { width: 36px; height: 42px; margin-inline-end: -8px; padding: 0; display: grid; place-items: center; border-radius: 10px; background: none; color: inherit; } .nb .nb-tutup:hover { background: var(--lapangan); } .layang .nb .nb-tutup, .layang.nb .nb-tutup { display: none; }
+.nb .nb-ajak { width: 42px; height: 42px; padding: 0; display: grid; place-items: center; border-radius: 10px; background: var(--lapangan); color: var(--petromaks); } .nb .nb-ajak:hover { background: #5C1A2B; }
+.nb .nb-orang { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border-radius: inherit; } .nb .nb-orang:hover { background: rgb(169 208 255 / .18); } .nb .nb-orang:active { transform: none; } .nb .nb-orang:focus-visible { outline-offset: -3px; }
+.nb .nb-emobtn { position: absolute; inset-inline-end: 61px; top: 11px; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border-radius: 10px; color: var(--pucat); } .nb .nb-emobtn:hover, .nb .nb-emobtn[aria-expanded=true] { color: var(--kain); } .nb-emobtn .nb-icon { width: 24px; height: 24px; }
+.nb-emos { display: grid; flex: none; grid-template-columns: repeat(6, minmax(0, 1fr)); justify-items: center; padding: 6px 12px 0; background: var(--dalam); } .nb .nb-emos button { width: 48px; height: 48px; padding: 7px; border-radius: 10px; } .nb .nb-emos button:hover { background: var(--lapangan); }
+.nb-emo { display: inline-block; width: 24px; vertical-align: -6px; margin: 0 1px; } .is-besar .nb-emo { width: 48px; margin: 4px 6px 2px 0; }
+
+/* Lembar dari bawah: menu orang dan daftar teman */
+.nb-tirai { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; justify-content: flex-end; background: rgb(30 6 16 / .66); }
+.nb-lembar { display: flex; flex-direction: column; gap: 10px; max-height: 82%; padding: 16px; border-radius: 20px 20px 0 0; background: var(--lapangan); outline: none !important; } .is-baru .nb-lembar { animation: nb-naik 220ms var(--keluar); }
+@keyframes nb-naik { from { transform: translateY(24px); opacity: 0; } }
+.nb-lembar-atas { display: flex; align-items: center; gap: 12px; min-height: 44px; } .nb-lembar h2 { flex: 1; min-width: 0; font: 800 21px/1.2 "Mona Sans", sans-serif; font-stretch: 108%; letter-spacing: -.012em; overflow-wrap: anywhere; } .nb-lembar .nb-seat { flex: none; width: 44px; height: 44px; border-radius: 10px; }
+.nb .nb-x { flex: none; width: 44px; height: 44px; margin-inline-end: -8px; padding: 0; display: grid; place-items: center; border-radius: 10px; } .nb .nb-x:hover { background: var(--malam); }
+.nb .nb-lembar .nb-go { width: 100%; min-height: 48px; margin: 0; } .nb .nb-go:disabled { opacity: 1; cursor: default; background: var(--malam); color: var(--pucat); } .nb .nb-polos { min-height: 44px; border-radius: 10px; font-weight: 600; } .nb .nb-polos:hover { background: var(--malam); }
+.nb-teman { min-height: 0; overflow-y: auto; margin: 0 -16px; padding: 0 16px; scrollbar-width: thin; scrollbar-color: #8D3B50 transparent; } .nb-teman ul { list-style: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; } .nb-teman li { display: flex; align-items: center; gap: 12px; min-height: 60px; } .nb-teman li > div { flex: 1; min-width: 0; } .nb-teman b { display: block; font-weight: 700; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .nb-teman span { font-size: 13px; color: var(--pucat); }
+.nb-teman [data-status=online]::before, .nb-teman [data-status=party]::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-inline-end: 6px; border-radius: 50%; background: #7BD88F; }
+.nb .nb-undang { flex: none; min-height: 44px; padding: 0 16px; border-radius: 10px; background: var(--petromaks); color: var(--tinta); font-weight: 700; } .nb .nb-undang:disabled { opacity: 1; cursor: default; background: var(--malam); color: var(--pucat); }
+.nb-ghost { position: absolute; opacity: 0; pointer-events: none; }
+.nb-cover { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 12px; padding: 28px 24px; background: var(--malam); }
+.nb-cover h2 { font: 800 32px/1.06 "Mona Sans", sans-serif; font-stretch: 108%; letter-spacing: -.02em; text-wrap: balance; }
+.nb .nb-go { min-height: 50px; margin-top: 8px; padding: 0 22px; border-radius: 10px; background: var(--kursi); color: var(--tinta); font-weight: 700; }
+/* Panel lebar, misalnya di tablet: petaknya tidak ikut membesar */
+@container panel (min-width: 460px) { .nb .nb-seats[data-susun="satu"], .nb .nb-seats[data-susun="dua"] { grid-template-columns: repeat(var(--kolom, 4), minmax(0, 128px)); } }
+/* Panel sempit, misalnya jendela melayang yang dikecilkan: tombol link tinggal ikonnya */
+@container panel (max-width: 330px) { .nb .nb-copy { width: 42px; padding: 0; justify-content: center; } .nb-copy span { display: none; } }
+/* Panel pendek, misalnya di HP: satu baris saja supaya obrolan tetap terlihat */
+@container panel (max-height: 720px) { .nb .nb-seats:not([data-susun="satu"]) { grid-template-columns: none; grid-template-rows: auto; grid-auto-flow: column; grid-auto-columns: 22%; } }
+@container panel (max-height: 520px) { .nb .nb-seats { grid-template-columns: none; grid-template-rows: auto; grid-auto-flow: column; grid-auto-columns: 92px; } }
+/* HP tegak dengan layar pendek: kotak chat dan tombol kamera tidak boleh terdorong keluar */
+@container panel (max-height: 640px) { .nb-log { min-height: 36px; } }
+@container panel (max-height: 540px) {
+  .nb-top { padding: 8px 14px 6px; } .nb-title { -webkit-line-clamp: 1; } .nb .nb-seats, .nb .nb-seats:not([data-susun="satu"]) { grid-auto-columns: 56px; padding: 2px 14px 6px; } .nb-log { padding: 8px 14px 4px; } .nb-typing { height: 18px; }
+  .nb-reacts, .nb-emos { padding-top: 0; } .nb .nb-reacts button { height: 44px; } .nb .nb-form { padding: 4px 14px; } .nb .nb-send { top: 9px; } .nb .nb-emobtn { top: 7px; } .nb-tools { padding: 0 14px 6px; } .nb .nb-tool { min-height: 48px; padding: 2px; gap: 2px; }
+}
+@container panel (max-height: 430px) { .nb:has(.nb-emos:not([hidden])) .nb-seats { display: none; } }
+@container panel (max-height: 360px) { .nb-reacts { display: none; } }
+/* HP rebah: chat dan tombol kamera tetap terjangkau, reaksi disembunyikan */
+@media (max-height: 480px) {
+  .nb-top { padding: 8px 12px 6px; } .nb-title { -webkit-line-clamp: 1; } .nb-reacts, .nb-emos { display: none; } .nb-log { min-height: 36px; padding: 8px 12px 4px; } .nb-typing { height: 18px; }
+  .nb .nb-seats { grid-auto-columns: 64px; padding: 2px 12px 8px; }
+  .nb .nb-form { padding: 6px 12px 4px; } .nb .nb-form input { height: 44px; } .nb .nb-send { inset-inline-end: 15px; top: 8px; } .nb .nb-emobtn { display: none; } .nb-tools { padding: 0 8px 6px; } .nb .nb-tool { min-height: 46px; padding: 2px; gap: 1px; }
+}
+@media (prefers-reduced-motion: reduce) { .nb-pop, .is-baru .nb-lembar { animation: none; } .nb button { transition: none; } .nb button:active, .nb .nb-reacts button:active { transform: none; } }

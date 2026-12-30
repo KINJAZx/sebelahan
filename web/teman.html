@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="id"><head><!--kepala-->
+<title>Temanmu di {{merek}}</title><meta name="description" content="Lihat siapa yang online dan tambah teman di {{merek}}."><meta name="robots" content="noindex"></head>
+<body>
+<!--atas-->
+<main id="content">
+<div class="kepala-halaman"><div class="wadah"><h1>Teman</h1><p>Tambahkan sekali, lalu undang ke party mana pun dengan sekali klik.</p></div></div>
+<div class="wadah baris-isi atur" id="daftar-teman" aria-live="polite">
+<section id="masuk" hidden><div><h2>Permintaan</h2><p>Kalau kamu terima, mereka bisa mengundangmu.</p></div><ul class="orang"></ul></section>
+<section id="teman"><div><h2>Temanmu</h2><p>Kamu bisa melihat siapa yang online, tapi bukan apa yang mereka tonton.</p></div><div><p class="sepi" hidden>Belum ada teman. Kirim link pertemananmu, atau tambahkan orang saat sedang nonton bareng.</p><ul class="orang"></ul></div></section>
+<section id="keluar" hidden><div><h2>Permintaan terkirim</h2><p>Menunggu jawaban.</p></div><ul class="orang"></ul></section>
+<section><div><h2>Link pertemananmu</h2><p>Siapa pun yang punya link ini bisa mengirim permintaan. Kamu yang menentukan siapa yang diterima.</p></div><div><label class="tersembunyi" for="link">Link pertemananmu</label><input id="link" type="text" readonly translate="no"><p class="aksi"><button class="tombol" id="salin" type="button">Salin link</button><button class="tombol garis" id="ganti" type="button">Ganti link</button></p><p class="berhasil" id="link-kabar" role="status"></p></div></section>
+<section id="blokir" hidden><div><h2>Diblokir</h2><p>Mereka tidak bisa mengundangmu, mengirim permintaan, atau ikut partymu.</p></div><ul class="orang"></ul></section>
+<p class="galat umum" id="galat" role="alert"></p>
+</div>
+<dialog class="tanya-yakin" id="yakin" aria-labelledby="yakin-judul"><h2 id="yakin-judul"></h2><p></p><form method="dialog" class="aksi"><button class="tombol" value="ya"></button><button class="tombol garis" value="" autofocus>Batal</button></form></dialog>
+</main>
+<!--bawah-->
+<script type="module" src="/js/teman.js"></script>
+</body></html>
