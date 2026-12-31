@@ -8,7 +8,10 @@ import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { Rooms, PartyError } from './rooms.js';
+import { PartyError } from './rooms.js';
+import { Db, hilang } from './db.js';
+import { Pos } from './pos.js';
+import { Ruang } from './ruang.js';
 import { Accounts, AccountError } from './accounts.js';
 import { Friends } from './friends.js';
 import { Kabar } from './kabar.js';
@@ -67,8 +70,10 @@ class Bucket {
   }
 }
 
-export function createApp({ env = process.env, rooms = new Rooms(), accounts = new Accounts(env.DB_FILE || ':memory:'), log = console, google, jedaStatus, ambil } = {}) {
-  const friends = new Friends(accounts.db), kabar = new Kabar({ friends, rooms, jeda: jedaStatus });
+/** `pindah`: umur soket sebelum diminta berpindah, untuk tempat yang memutus koneksi lama (Vercel: 5 menit). */
+export function createApp({ env = process.env, now = Date.now, log = console, google, jedaStatus, ambil, pindah = env.VERCEL ? 250_000 : 0,
+  db = new Db({ url: env.DATABASE_URL, langsung: env.DATABASE_URL_UNPOOLED || env.DATABASE_URL, dir: env.DATA_DIR, vercel: !!env.VERCEL }) } = {}) {
+  const accounts = new Accounts(db, { now }), friends = new Friends(db, { now }), pos = new Pos({ db, now, log }), ruang = new Ruang({ db, pos, now }), kabar = new Kabar({ db, pos, friends, ruang, now, jeda: jedaStatus });
   const firebase = firebaseConfig(env); google ||= firebase && pemeriksaGoogle(firebase.projectId);
   const youtube = new YouTube({ key: env.YOUTUBE_API_KEY, ambil });
   const secure = (env.PUBLIC_URL || '').startsWith('https:');
@@ -81,7 +86,7 @@ export function createApp({ env = process.env, rooms = new Rooms(), accounts = n
   const cookieOf = (req) => (new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]+)`).exec(req.headers.cookie || '') || [])[1];
   const userOf = (req) => accounts.session(cookieOf(req));
   const setCookie = (res, token) => res.setHeader('set-cookie', `${COOKIE}=${token || ''}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${token ? 30 * 86400 : 0}${secure ? '; Secure' : ''}`);
-  const kickUser = (uid) => { for (const ws of wss.clients) if (ws.uid === uid) ws.close(4001, 'akun'); };
+  const kickUser = (uid) => pos.kirim([['x', uid]]);
 
   async function readBody(req) {
     const parts = []; let size = 0;
@@ -96,13 +101,13 @@ export function createApp({ env = process.env, rooms = new Rooms(), accounts = n
     let same = false; try { same = new URL(req.headers.origin).host === req.headers.host; } catch { /* tanpa Origin: tolak */ }
     if (!same) return json(res, 403, { error: 'origin' });
     const body = await readBody(req);
-    const enter = (user, extra = {}) => { setCookie(res, accounts.openSession(user.id)); return json(res, 200, { user, ...extra }); };
+    const enter = async (user, extra = {}) => { setCookie(res, await accounts.openSession(user.id)); return json(res, 200, { user, ...extra }); };
     if (['/api/daftar', '/api/masuk', '/api/pulihkan'].includes(p)) {
       const mail = typeof body.email === 'string' ? body.email.trim().toLowerCase().slice(0, 254) : '';
       if (!allow(`ip:${ipOf(req)}`, 20, 0.2) || !allow(`mail:${mail}`, 8, 1 / 30)) throw new AccountError(null, 'Terlalu banyak percobaan. Tunggu satu menit, lalu coba lagi.', 429);
       if (p === '/api/masuk') return enter(await accounts.login(body));
       const { user, recovery } = p === '/api/daftar' ? await accounts.register(body) : await accounts.recover(body);
-      if (p === '/api/pulihkan') kickUser(user.id);
+      if (p === '/api/pulihkan') await kickUser(user.id);
       return enter(user, { recovery });
     }
     if (p === '/api/google') {
@@ -110,42 +115,44 @@ export function createApp({ env = process.env, rooms = new Rooms(), accounts = n
       if (!allow(`ip:${ipOf(req)}`, 20, 0.2)) throw new AccountError(null, 'Terlalu banyak percobaan. Tunggu satu menit, lalu coba lagi.', 429);
       const claims = await google(body.token);
       if (body.password !== undefined && !allow(`mail:${claims.email.toLowerCase()}`, 8, 1 / 30)) throw new AccountError(null, 'Terlalu banyak percobaan. Tunggu satu menit, lalu coba lagi.', 429);
-      const { user, replaced } = await accounts.google(claims, body); if (replaced) kickUser(user.id);
+      const { user, replaced } = await accounts.google(claims, body); if (replaced) await kickUser(user.id);
       return enter(user);
     }
-    const token = cookieOf(req), user = userOf(req);
-    if (p === '/api/keluar') { accounts.closeSession(token); setCookie(res, null); return json(res, 200, { ok: true }); }
+    const token = cookieOf(req), user = await userOf(req);
+    if (p === '/api/keluar') { await accounts.closeSession(token); setCookie(res, null); return json(res, 200, { ok: true }); }
     if (!user) throw new AccountError(null, `Masuk ke ${MEREK} dulu.`, 401);
-    if (p === '/api/saya') return json(res, 200, { user: accounts.updateProfile(user.id, body) });
+    if (p === '/api/saya') return json(res, 200, { user: await accounts.updateProfile(user.id, body) });
     if (p === '/api/party') {
       if (!allow(`party:${user.id}`, 10, 1 / 20)) throw new AccountError(null, 'Kamu baru saja memulai banyak party. Tunggu sebentar, lalu coba lagi.', 429);
-      try { const room = rooms.open(user, body); return json(res, 200, { room: room.id, video: room.video }); } catch (err) { if (err instanceof PartyError) throw new AccountError('url', err.message); throw err; }
+      try { const room = await ruang.buat(user, body); return json(res, 200, { room: room.id, video: room.video }); } catch (err) { if (err instanceof PartyError) throw new AccountError('url', err.message); throw err; }
     }
     if (p === '/api/teman') {
       if (!allow(`aksi:${user.id}`, 60, 1)) throw new AccountError(null, 'Terlalu banyak perubahan sekaligus. Tunggu sebentar, lalu coba lagi.', 429);
-      const { other, ...hasil } = friends.act(user.id, body.aksi, body.id); keluarkan(user.id, hasil.rel === 'blocked' && other); kabar.berubah(user.id, other, hasil);
-      return json(res, 200, daftar(user.id));
+      const { other, ...hasil } = await friends.act(user.id, body.aksi, body.id); if (hasil.rel === 'blocked') await keluarkan(user.id, other); await kabar.berubah(user.id, other, hasil);
+      return json(res, 200, await daftar(user.id));
     }
     if (p === '/api/teman/link') {
-      if (body.ganti === true) { if (!allow(`kode:${user.id}`, 5, 1 / 60)) throw new AccountError(null, 'Link-mu baru saja diganti. Tunggu satu menit, lalu coba lagi.', 429); friends.newCode(user.id); return json(res, 200, daftar(user.id)); }
-      const target = friends.byCode(body.kode); if (!target) throw new AccountError(null, 'Link pertemanan ini sudah tidak berlaku. Minta yang baru ke temanmu.', 404);
-      return json(res, 200, { rel: minta(user, target.id) });
+      if (body.ganti === true) { if (!allow(`kode:${user.id}`, 5, 1 / 60)) throw new AccountError(null, 'Link-mu baru saja diganti. Tunggu satu menit, lalu coba lagi.', 429); await friends.newCode(user.id); return json(res, 200, await daftar(user.id)); }
+      const target = await friends.byCode(body.kode); if (!target) throw new AccountError(null, 'Link pertemanan ini sudah tidak berlaku. Minta yang baru ke temanmu.', 404);
+      return json(res, 200, { rel: await minta(user, target.id) });
     }
-    if (p === '/api/kabar') { if (typeof body.abaikan === 'string') kabar.abaikan(user.id, body.abaikan); return json(res, 200, { ok: true }); }
+    if (p === '/api/kabar') { if (typeof body.abaikan === 'string') await kabar.abaikan(user.id, body.abaikan); return json(res, 200, { ok: true }); }
     if (!allow(`uid:${user.id}`, 8, 1 / 30)) throw new AccountError(null, 'Terlalu banyak percobaan. Tunggu satu menit, lalu coba lagi.', 429);
-    if (p === '/api/sandi') { const recovery = await accounts.changePassword(user.id, body); kickUser(user.id); return enter(user, { recovery }); }
-    if (p === '/api/hapus-akun') { await accounts.remove(user.id, body, google && body.token ? (await google(body.token)).sub : null); kickUser(user.id); setCookie(res, null); return json(res, 200, { ok: true }); }
+    if (p === '/api/sandi') { const recovery = await accounts.changePassword(user.id, body); await kickUser(user.id); return enter(user, { recovery }); }
+    if (p === '/api/hapus-akun') { await accounts.remove(user.id, body, google && body.token ? (await google(body.token)).sub : null); await kickUser(user.id); setCookie(res, null); return json(res, 200, { ok: true }); }
     return json(res, 404, { error: 'not found' });
   }
 
-  const daftar = (uid) => ({ ...kabar.teman(uid), kode: friends.code(uid) });
-  function minta(user, target) {
-    if (friends.relation(user.id, target) === 'none' && !allow(`minta:${user.id}`, 20, 20 / 3600)) throw new AccountError(null, 'Kamu sudah mengirim banyak permintaan teman. Coba lagi beberapa menit lagi.', 429);
-    const hasil = friends.ask(user.id, target); kabar.berubah(user.id, target, { ...hasil, dari: user.name }); return hasil.rel;
+  const daftar = async (uid) => ({ ...await kabar.teman(uid), kode: await friends.code(uid) });
+  async function minta(user, target) {
+    if (await friends.relation(user.id, target) === 'none' && !allow(`minta:${user.id}`, 20, 20 / 3600)) throw new AccountError(null, 'Kamu sudah mengirim banyak permintaan teman. Coba lagi beberapa menit lagi.', 429);
+    const hasil = await friends.ask(user.id, target); await kabar.berubah(user.id, target, { ...hasil, dari: user.name }); return hasil.rel;
   }
   /** Orang yang diblokir langsung keluar dari party yang dipandu pemblokirnya. */
-  function keluarkan(uid, target) {
-    if (target) for (const room of rooms.rooms.values()) if (rooms.hostUid(room) === uid) for (const m of [...room.members.values()]) if (m.uid === target) rooms.kick(room, m);
+  async function keluarkan(uid, target) {
+    for (const { id } of await db.q('SELECT id FROM ruang WHERE pemandu=$1', [uid])) {
+      const ada = await ruang.ubah(id, (room, rooms) => { const m = room && [...room.members.values()].find((x) => x.uid === target); if (m) rooms.kick(room, m); return !!m; }); if (ada) await kabar.berdiri(target, id);
+    }
   }
 
   // Tanpa isian Firebase tombolnya disembunyikan, kecuali di komputer sendiri, supaya tampilannya bisa dilihat.
@@ -166,8 +173,8 @@ export function createApp({ env = process.env, rooms = new Rooms(), accounts = n
     let info;
     try { info = await stat(file); } catch { info = null; }
     if (!info || !info.isFile()) return false;
-    const tag = `"${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}"`;
-    const head = { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', etag: tag, 'cache-control': 'no-cache', 'accept-ranges': 'bytes', ...headers };
+    const tag = `"${(env.VERCEL_DEPLOYMENT_ID || '').slice(-8)}${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}"`;
+    const head = { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', etag: tag, 'cache-control': 'no-cache', 'accept-ranges': 'bytes', ...(env.VERCEL ? { 'vercel-cdn-cache-control': 'public, max-age=31536000' } : {}), ...headers };
     if (req.headers['if-none-match'] === tag) { res.writeHead(304, head).end(); return true; }
     if (GZIP.has(path.extname(file)) && info.size > 1024 && !req.headers.range && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
       let hit = packed.get(file);
@@ -202,33 +209,33 @@ export function createApp({ env = process.env, rooms = new Rooms(), accounts = n
       if (firebase && PAKAI_GOOGLE.includes(p)) res.setHeader('content-security-policy', longgarkan(terjemah(req) ? CSP_TERJEMAH : CSP, izinGoogle(firebase)));
       if (req.method === 'POST' && p.startsWith('/api/')) return await post(req, res, p);
       if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method' });
-      if (p === '/api/saya') return json(res, 200, { user: userOf(req) });
+      if (p === '/api/saya') return json(res, 200, { user: await userOf(req) });
       if (p === '/api/kabar' || p === '/api/teman') {
-        const user = userOf(req);
+        const user = await userOf(req);
         if (!user) return json(res, 401, { error: `Masuk ke ${MEREK} dulu.` });
-        return json(res, 200, p === '/api/teman' ? daftar(user.id) : { undangan: kabar.undangan(user.id), permintaan: friends.incoming(user.id) });
+        return json(res, 200, p === '/api/teman' ? await daftar(user.id) : { undangan: await kabar.undangan(user.id), permintaan: await friends.incoming(user.id) });
       }
       if (p === '/api/youtube') {
-        const user = userOf(req), kata = (new URL(req.url, 'http://x').searchParams.get('q') || '').trim().slice(0, 100); if (!user) return json(res, 401, { error: `Masuk ke ${MEREK} dulu.` });
+        const user = await userOf(req), kata = (new URL(req.url, 'http://x').searchParams.get('q') || '').trim().slice(0, 100); if (!user) return json(res, 401, { error: `Masuk ke ${MEREK} dulu.` });
         if (!allow(`video:${user.id}`, 20, 0.5)) return json(res, 429, { error: 'slow' });
         return json(res, 200, { video: kata ? await youtube.cari(kata) : await youtube.beranda() });
       }
       if (p.startsWith('/api/teman/link/')) {
         if (!allow(`link:${ipOf(req)}`, 30, 0.5)) return json(res, 429, { error: 'slow' });
-        const pemilik = friends.byCode(p.slice(16)), user = userOf(req); if (!pemilik) return json(res, 404, { error: 'gone' });
-        return json(res, 200, { name: pemilik.name, seat: pemilik.seat, rel: !user ? null : user.id === pemilik.id ? 'saya' : friends.relation(user.id, pemilik.id) });
+        const pemilik = await friends.byCode(p.slice(16)), user = await userOf(req); if (!pemilik) return json(res, 404, { error: 'gone' });
+        return json(res, 200, { name: pemilik.name, seat: pemilik.seat, rel: !user ? null : user.id === pemilik.id ? 'saya' : await friends.relation(user.id, pemilik.id) });
       }
       if (p === '/api/health') return json(res, 200, { ok: true });
       if (p === '/api/config') return json(res, 200, { iceServers: iceServers(env) });
       const room = /^\/api\/ruang\/([a-z0-9]{10})$/.exec(p);
       if (room) {
-        const info = rooms.info(room[1]);
+        const info = await ruang.info(room[1]);
         return info ? json(res, 200, info) : json(res, 404, { error: 'gone' });
       }
       if (p === '/install') return res.writeHead(302, { location: '/start' }).end(); // link lama
       const page = PAGES.find(([re]) => re.test(p));
       if (page) {
-        const user = userOf(req);
+        const user = await userOf(req);
         if (page[2] && !user) return res.writeHead(302, { location: `/sign-in?next=${encodeURIComponent(req.url)}`, 'cache-control': 'no-store' }).end();
         return await servePage(req, res, page[1], user);
       }
@@ -247,7 +254,7 @@ export function createApp({ env = process.env, rooms = new Rooms(), accounts = n
   });
   async function serve404(req, res) {
     if (!(req.headers.accept || '').includes('text/html')) return json(res, 404, { error: 'not found' });
-    return servePage(req, res, '404.html', userOf(req), 404);
+    return servePage(req, res, '404.html', await userOf(req), 404);
   }
 
   function originOk(req) {
@@ -267,14 +274,21 @@ export function createApp({ env = process.env, rooms = new Rooms(), accounts = n
     wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
   });
 
+  // Vercel boleh membekukan mesin begitu soket terakhirnya tutup, jadi pekerjaan penutupnya dititipkan.
+  const titip = (janji) => { if (env.VERCEL) import('@vercel/functions').then((v) => v.waitUntil(janji)).catch(() => {}); };
+  /** Duduk hanya selama sesinya masih sama: tab lain yang mengambil kursi membuat sesi baru. */
+  const cari = (room, seat) => { const m = room?.members.get(seat.member); return m && m.online && m.session === seat.session ? m : null; };
+
   wss.on('connection', (ws, req) => {
-    let seat = null, conn = null;
+    let seat = null, conn = null, uid = null, baris = Promise.resolve();
     const cookie = cookieOf(req);
     ws.alive = true;
     const general = new Bucket(60, 20), signal = new Bucket(400, 60), chat = new Bucket(6, 1), entry = new Bucket(5, 0.2);
     const send = (msg) => { if (ws.readyState === 1) ws.send(JSON.stringify(msg)); };
-    const duduk = () => (seat && seat.member.send === send && seat.member.online ? seat : null);
-    const hadir = (user) => { ws.uid = user.id; if (conn) kabar.segarkan(user.id); else kabar.datang(conn = { uid: user.id, send, seat: duduk }); };
+    const giliran = (fn) => { baris = baris.then(fn).catch((err) => { if (!hilang(err)) log.error('[ws]', err); }); return baris; };
+    // Permintaan pindah; panel menyambung lewat soket baru sebelum soket ini diputus.
+    const usia = pindah && setTimeout(() => { if (seat) send({ t: 'pindah' }); else ws.close(1012, 'pindah'); }, pindah * (0.9 + Math.random() * 0.1));
+    const hadir = async (user) => { if (conn) return; ws.uid = uid = user.id; conn = await pos.pasang({ uid, send, tutup: (kode) => ws.close(kode, 'server') }); };
     ws.on('pong', () => { ws.alive = true; });
     ws.on('error', () => {});
     ws.on('message', (data, binary) => {
@@ -282,59 +296,80 @@ export function createApp({ env = process.env, rooms = new Rooms(), accounts = n
       try { msg = binary ? null : JSON.parse(data.toString()); } catch { msg = null; }
       if (!msg || typeof msg !== 'object' || typeof msg.t !== 'string') return ws.close(1003, 'format');
       if (!(msg.t === 'signal' ? signal : general).take()) return;
-      if (msg.t === 'ping') return send({ t: 'pong', c: msg.c, serverTime: rooms.now() });
+      if (msg.t === 'ping') return send({ t: 'pong', c: msg.c, serverTime: now() });
+      if ((msg.t === 'chat' || msg.t === 'react') && seat && !chat.take(msg.t === 'react' ? 0.5 : 1)) {
+        return msg.t === 'chat' ? send({ t: 'error', code: 'slow', message: 'Pesanmu terlalu cepat. Tunggu sebentar.' }) : undefined;
+      }
+      giliran(() => olah(msg));
+    });
+    async function olah(msg) {
       try {
-        if (msg.t === 'hadir') { const user = !conn && accounts.session(cookie); if (user) hadir(user); return; }
+        if (msg.t === 'hadir') { const user = !conn && await accounts.session(cookie); if (user) { await pos.siap(); await hadir(user); await kabar.segarkan(uid); } return; }
         if (msg.t === 'create' || msg.t === 'join') {
           if (seat) return;
           if (!entry.take()) throw new PartyError('slow', 'Terlalu sering mencoba. Tunggu beberapa detik.');
-          const user = accounts.session(cookie);
+          const user = await accounts.session(cookie);
           if (!user) throw new PartyError('auth', `Masuk ke ${MEREK} dulu.`);
-          const tujuan = msg.t === 'join' && rooms.rooms.get(msg.room), pemandu = tujuan && rooms.hostUid(tujuan);
-          if (pemandu && friends.isBlocked(pemandu, user.id)) throw new PartyError('tolak', 'Party ini tidak terbuka untukmu.');
-          seat = rooms[msg.t](user, msg, send); hadir(user); kabar.kenalkan(seat.room, seat.member);
+          const id = msg.t === 'create' ? (await ruang.buat(user, msg)).id : typeof msg.room === 'string' ? msg.room : '';
+          const pemandu = msg.t === 'join' && await ruang.baca(id, (room, rooms) => room && rooms.hostUid(room));
+          if (pemandu && await friends.isBlocked(pemandu, user.id)) throw new PartyError('tolak', 'Party ini tidak terbuka untukmu.');
+          await pos.siap(); await hadir(user);
+          seat = await ruang.ubah(id, (_, rooms, kirim) => { const { member } = rooms.join(user, { ...msg, room: id }, kirim(conn)); return { room: id, member: member.id, session: member.session, uid, name: member.name, seat: member.seat }; });
+          await kabar.duduk(uid, conn, id); await kabar.kenalkan(id, seat.member, uid, conn);
           return;
         }
+        if (!seat) return;
         // Tempat yang sudah diambil alih tab lain tidak lagi berhak mengirim.
-        if (!seat || seat.member.send !== send) return;
-        if ((msg.t === 'chat' || msg.t === 'react') && !chat.take(msg.t === 'react' ? 0.5 : 1)) {
-          return msg.t === 'chat' ? send({ t: 'error', code: 'slow', message: 'Pesanmu terlalu cepat. Tunggu sebentar.' }) : undefined;
-        }
-        if (msg.t === 'daftar-teman') return send({ t: 'teman', list: kabar.teman(conn.uid, seat.room).teman });
-        if (msg.t === 'undang') { kabar.undang(seat, msg.id); return send({ t: 'diundang', id: msg.id }); }
-        if (msg.t === 'teman') {
-          const m = seat.room.members.get(msg.to); if (!m || m.uid === conn.uid) return;
-          if (msg.aksi === 'minta') minta({ id: conn.uid, name: seat.member.name }, m.uid);
-          if (msg.aksi === 'blokir') { const { other, ...hasil } = friends.block(conn.uid, m.uid); kabar.berubah(conn.uid, other, hasil); keluarkan(conn.uid, other); }
+        if (['daftar-teman', 'undang', 'teman'].includes(msg.t)) {
+          const orang = await ruang.baca(seat.room, (room) => cari(room, seat) && new Map([...room.members].map(([k, m]) => [k, m.uid]))); if (!orang) return;
+          if (msg.t === 'daftar-teman') return send({ t: 'teman', list: (await kabar.teman(uid, seat.room)).teman });
+          if (msg.t === 'undang') { await kabar.undang(seat, msg.id); return send({ t: 'diundang', id: msg.id }); }
+          const lain = orang.get(msg.to); if (!lain || lain === uid) return;
+          if (msg.aksi === 'minta') await minta({ id: uid, name: seat.name }, lain);
+          if (msg.aksi === 'blokir') { const { other, ...hasil } = await friends.block(uid, lain); await kabar.berubah(uid, other, hasil); await keluarkan(uid, other); }
           return;
         }
-        rooms.handle(seat.room, seat.member, msg);
-        if (msg.t === 'leave') { seat = null; kabar.segarkan(conn.uid); ws.close(1000, 'leave'); }
+        await ruang.ubah(seat.room, (room, rooms) => { const m = cari(room, seat); if (m) rooms.handle(room, m, msg); });
+        if (msg.t === 'leave') { seat = null; await kabar.duduk(uid, conn, null); ws.close(1000, 'leave'); }
       } catch (err) {
         if (err instanceof PartyError) send({ t: 'error', code: err.code, message: err.message, fatal: !seat, ...(err.code === 'undang' ? { id: msg.id } : {}) });
         else if (err instanceof AccountError) send({ t: 'error', code: 'teman', message: err.message });
         else { log.error('[ws]', err); send({ t: 'error', code: 'server', message: 'Ada masalah di server kami.' }); }
       }
-    });
-    ws.on('close', () => { if (seat && seat.member.send === send) rooms.offline(seat.room, seat.member); if (conn) { seat = null; kabar.pergi(conn); } });
+    }
+    ws.on('close', () => { clearTimeout(usia); titip(giliran(async () => { if (!conn) return; pos.soket.delete(conn); await lepas({ conn, uid, ruang: seat?.room }); })); });
   });
+  /** Sambungan yang sudah tutup, entah baik-baik atau karena mesinnya mati. Kursi yang sudah pindah soket tidak ikut kosong. */
+  async function lepas({ conn, uid, ruang: id }) {
+    if (id) await ruang.ubah(id, (room, rooms) => { const m = room && [...room.members.values()].find((x) => x.online && x.send.conn === conn); if (m) rooms.offline(room, m); });
+    await kabar.pergi(uid, conn);
+  }
 
   const beat = setInterval(() => {
     for (const ws of wss.clients) { if (!ws.alive) ws.terminate(); else { ws.alive = false; ws.ping(); } }
   }, 25_000);
-  const sweep = setInterval(() => rooms.sweep(), 1000);
-  const tidy = setInterval(() => {
-    accounts.sweep(); kabar.sweep();
-    for (const [k, b] of buckets) if (Date.now() - b.at > 600_000) buckets.delete(k);
-  }, 300_000);
-  server.on('close', () => { clearInterval(beat); clearInterval(sweep); clearInterval(tidy); kabar.close(); accounts.close(); });
-  const stop = () => new Promise((r) => { for (const ws of wss.clients) ws.terminate(); server.close(r); server.closeAllConnections(); });
-  return { server, wss, rooms, accounts, friends, kabar, youtube, stop };
+  let detak = 0, sibuk = false;
+  const jaga = setInterval(async () => {
+    if (sibuk || !wss.clients.size) return;
+    sibuk = true;
+    try {
+      const saat = now(); for (const { id } of await db.q('SELECT id FROM ruang WHERE bangun<=$1 LIMIT 100', [saat])) await ruang.ubah(id, () => {});
+      await kabar.turunkan();
+      if (detak % 10 === 0) { await pos.siap(); for (const s of await pos.denyut()) await lepas(s); }
+      if (detak % 300 === 0) { await accounts.sweep(); for (const [k, b] of buckets) if (Date.now() - b.at > 600_000) buckets.delete(k); }
+    } catch (err) { log.error('[jaga]', err); } finally { detak++; sibuk = false; }
+  }, Math.min(1000, jedaStatus || 1000));
+  const stop = async () => {
+    clearInterval(beat); clearInterval(jaga); const tutup = [...wss.clients].map((ws) => new Promise((r) => { ws.on('close', r); ws.terminate(); }));
+    await Promise.all(tutup); await new Promise((r) => { server.close(r); server.closeAllConnections(); });
+    await new Promise((r) => setTimeout(r, 50)); await pos.tutup(); await db.tutup();
+  };
+  return { server, wss, db, pos, ruang, lepas, accounts, friends, kabar, youtube, stop };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.PORT) || 8787;
-  const app = createApp({ env: { DB_FILE: path.join(ROOT, 'data', 'data.db'), ...process.env } });
+  const app = createApp({ env: { DATA_DIR: path.join(ROOT, 'data', 'pg'), ...process.env } });
   app.server.listen(port, () => console.log(`${MEREK} berjalan di http://localhost:${port}`));
   app.youtube.beranda(); // siapkan daftar videonya sebelum ada yang membuka
   for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => app.stop().then(() => process.exit(0)));

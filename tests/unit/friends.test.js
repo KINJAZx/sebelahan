@@ -1,43 +1,39 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { Accounts } from '../../server/accounts.js';
+import { akun, dbUji } from '../bantu/db.js';
 import { BATAS, Friends } from '../../server/friends.js';
 
-function rig(n = 3) {
-  const acc = new Accounts(), f = new Friends(acc.db); const ids = [];
-  for (let i = 0; i < n; i++) { const id = `u${String(i).padStart(3, '0')}`; acc.q.add.run(id, `${id}@contoh.test`, `Orang ${i}`, 0, '', '', 1); ids.push(id); }
-  return { acc, f, ids };
-}
-const satu = (f, uid, jenis) => f.list(uid)[jenis][0]?.id;
+const db = await dbUji(), f = new Friends(db); let ke = 0; after(() => db.tutup());
+async function rig(n = 3) { const ids = [], awal = ++ke; for (let i = 0; i < n; i++) { const id = `u${awal}x${String(i).padStart(3, '0')}`; await akun(db, id, `Orang ${i}`); ids.push(id); } return { f, ids }; }
+const satu = async (f, uid, jenis) => (await f.list(uid))[jenis][0]?.id;
 
-test('minta, terima, lalu hapus', () => {
-  const { f, ids: [a, b] } = rig(); assert.deepEqual(f.ask(a, b), { rel: 'sent', tell: true }); assert.equal(f.relation(a, b), 'sent'); assert.equal(f.relation(b, a), 'incoming'); assert.equal(f.incoming(b), 1); assert.equal(f.incoming(a), 0);
-  assert.deepEqual(f.ask(a, b), { rel: 'sent', tell: false }); assert.throws(() => f.act(a, 'terima', satu(f, a, 'keluar')), /sudah diproses/);
-  assert.equal(f.act(b, 'terima', satu(f, b, 'masuk')).rel, 'friend'); assert.equal(f.relation(a, b), 'friend'); assert.equal(f.list(a).teman[0].name, 'Orang 1'); assert.deepEqual(f.friendIds(b).map((x) => x.uid), [a]);
-  assert.equal(f.act(a, 'hapus', satu(f, a, 'teman')).tell, true); assert.equal(f.relation(b, a), 'none');
+test('minta, terima, lalu hapus', async () => {
+  const { f, ids: [a, b] } = await rig(); assert.deepEqual(await f.ask(a, b), { rel: 'sent', tell: true }); assert.equal(await f.relation(a, b), 'sent'); assert.equal(await f.relation(b, a), 'incoming'); assert.equal(await f.incoming(b), 1); assert.equal(await f.incoming(a), 0);
+  assert.deepEqual(await f.ask(a, b), { rel: 'sent', tell: false }); await assert.rejects(async () => await f.act(a, 'terima', await satu(f, a, 'keluar')), /sudah diproses/);
+  assert.equal((await f.act(b, 'terima', await satu(f, b, 'masuk'))).rel, 'friend'); assert.equal(await f.relation(a, b), 'friend'); assert.equal((await f.list(a)).teman[0].name, 'Orang 1'); assert.deepEqual((await f.friendIds(b)).map((x) => x.uid), [a]);
+  assert.equal((await f.act(a, 'hapus', await satu(f, a, 'teman'))).tell, true); assert.equal(await f.relation(b, a), 'none');
 });
-test('saling meminta langsung berteman; diri sendiri ditolak', () => {
-  const { f, ids: [a, b] } = rig(); f.ask(b, a); assert.deepEqual(f.ask(a, b), { rel: 'friend', tell: true }); assert.throws(() => f.ask(a, a), /link-mu sendiri/);
+test('saling meminta langsung berteman; diri sendiri ditolak', async () => {
+  const { f, ids: [a, b] } = await rig(); await f.ask(b, a); assert.deepEqual(await f.ask(a, b), { rel: 'friend', tell: true }); await assert.rejects(async () => await f.ask(a, a), /link-mu sendiri/);
 });
-test('menolak tidak memberi tahu pengirim, dan yang menolak bisa berubah pikiran', () => {
-  const { f, ids: [a, b] } = rig(); f.ask(a, b); assert.equal(f.act(b, 'tolak', satu(f, b, 'masuk')).tell, false); assert.equal(f.relation(a, b), 'sent'); assert.equal(f.relation(b, a), 'none'); assert.equal(f.incoming(b), 0);
-  assert.equal(f.ask(b, a).rel, 'friend');
+test('menolak tidak memberi tahu pengirim, dan yang menolak bisa berubah pikiran', async () => {
+  const { f, ids: [a, b] } = await rig(); await f.ask(a, b); assert.equal((await f.act(b, 'tolak', await satu(f, b, 'masuk'))).tell, false); assert.equal(await f.relation(a, b), 'sent'); assert.equal(await f.relation(b, a), 'none'); assert.equal(await f.incoming(b), 0);
+  assert.equal((await f.ask(b, a)).rel, 'friend');
 });
-test('orang luar tidak bisa mengubah hubungan orang lain', () => {
-  const { f, ids: [a, b, c] } = rig(); f.ask(a, b); const id = satu(f, b, 'masuk'); for (const x of ['terima', 'tolak', 'batal', 'hapus', 'blokir', 'constructor', undefined]) assert.throws(() => f.act(c, x, id)); assert.throws(() => f.act(b, 'toString', id)); assert.throws(() => f.act(b, 'terima', {}));
+test('orang luar tidak bisa mengubah hubungan orang lain', async () => {
+  const { f, ids: [a, b, c] } = await rig(); await f.ask(a, b); const id = await satu(f, b, 'masuk'); for (const x of ['terima', 'tolak', 'batal', 'hapus', 'blokir', 'constructor', undefined]) await assert.rejects(async () => await f.act(c, x, id)); await assert.rejects(async () => await f.act(b, 'toString', id)); await assert.rejects(async () => await f.act(b, 'terima', {}));
 });
-test('blokir memutus pertemanan dan tidak ketahuan', () => {
-  const { f, ids: [a, b, c] } = rig(); f.ask(a, b); f.ask(b, a); assert.equal(f.block(b, a).tell, true); assert.equal(f.relation(b, a), 'blocked'); assert.equal(f.relation(a, b), 'none');
-  assert.deepEqual(f.ask(a, b), { rel: 'sent', tell: false }); assert.equal(f.list(b).masuk.length, 0); assert.throws(() => f.ask(b, a), /Buka dulu blokirnya/);
-  f.act(b, 'buka-blokir', f.list(b).blokir[0].id); assert.equal(f.relation(b, a), 'none'); assert.equal(f.incoming(b), 0);
-  f.ask(c, b); assert.equal(f.act(b, 'blokir', satu(f, b, 'masuk')).tell, false); assert.equal(f.relation(c, b), 'sent'); assert.throws(() => f.act(a, 'buka-blokir', f.list(b).blokir[0].id));
+test('blokir memutus pertemanan dan tidak ketahuan', async () => {
+  const { f, ids: [a, b, c] } = await rig(); await f.ask(a, b); await f.ask(b, a); assert.equal((await f.block(b, a)).tell, true); assert.equal(await f.relation(b, a), 'blocked'); assert.equal(await f.relation(a, b), 'none');
+  assert.deepEqual(await f.ask(a, b), { rel: 'sent', tell: false }); assert.equal((await f.list(b)).masuk.length, 0); await assert.rejects(async () => await f.ask(b, a), /Buka dulu blokirnya/);
+  await f.act(b, 'buka-blokir', (await f.list(b)).blokir[0].id); assert.equal(await f.relation(b, a), 'none'); assert.equal(await f.incoming(b), 0);
+  await f.ask(c, b); assert.equal((await f.act(b, 'blokir', await satu(f, b, 'masuk'))).tell, false); assert.equal(await f.relation(c, b), 'sent'); await assert.rejects(async () => await f.act(a, 'buka-blokir', (await f.list(b)).blokir[0].id));
 });
-test('batas teman dan permintaan', () => {
-  const { f, ids } = rig(BATAS.teman + 60), [a, b] = ids; for (const x of ids.slice(2, 2 + BATAS.terkirim)) f.ask(a, x); assert.throws(() => f.ask(a, ids.at(-1)), /belum dijawab/);
-  for (const x of ids.slice(2, 2 + BATAS.teman)) { f.ask(x, b); f.ask(b, x); } assert.throws(() => f.ask(b, ids.at(-1)), /paling banyak 200/);
+test('batas teman dan permintaan', async () => {
+  const { f, ids } = await rig(BATAS.teman + 60), [a, b] = ids; for (const x of ids.slice(2, 2 + BATAS.terkirim)) await f.ask(a, x); await assert.rejects(async () => await f.ask(a, ids.at(-1)), /belum dijawab/);
+  for (const x of ids.slice(2, 2 + BATAS.teman)) { await f.ask(x, b); await f.ask(b, x); } await assert.rejects(async () => await f.ask(b, ids.at(-1)), /paling banyak 200/);
 });
-test('kode link bisa diganti, dan hapus akun membersihkan semuanya', () => {
-  const { acc, f, ids: [a, b, c] } = rig(); const k = f.code(a); assert.match(k, /^[a-z0-9]{12}$/); assert.equal(f.code(a), k); assert.equal(f.byCode(k).id, a); const k2 = f.newCode(a); assert.equal(f.byCode(k), null); assert.equal(f.byCode(k2).id, a); assert.equal(f.byCode(null), null);
-  f.ask(a, b); f.ask(b, a); f.block(c, a); acc.q.remove.run(a); assert.deepEqual(f.list(b).teman, []); assert.deepEqual(f.list(c).blokir, []);
-  new Friends(acc.db); // membuka database yang sudah punya tabelnya
+test('kode link bisa diganti, dan hapus akun membersihkan semuanya', async () => {
+  const { f, ids: [a, b, c] } = await rig(); const k = await f.code(a); assert.match(k, /^[a-z0-9]{12}$/); assert.equal(await f.code(a), k); assert.equal((await f.byCode(k)).id, a); const k2 = await f.newCode(a); assert.equal(await f.byCode(k), null); assert.equal((await f.byCode(k2)).id, a); assert.equal(await f.byCode(null), null);
+  await f.ask(a, b); await f.ask(b, a); await f.block(c, a); await db.q('DELETE FROM users WHERE id=$1', [a]); assert.deepEqual((await f.list(b)).teman, []); assert.deepEqual((await f.list(c)).blokir, []);
 });

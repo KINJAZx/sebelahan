@@ -4,10 +4,11 @@ import { request } from 'node:http';
 import { gunzipSync } from 'node:zlib';
 import { WebSocket } from 'ws';
 import { createApp, iceServers } from '../../server/index.js';
+import { dbUji } from '../bantu/db.js';
 import { randomBytes } from 'node:crypto';
 
 let app, base;
-before(async () => { app = createApp({ env: {} }); await new Promise((r) => app.server.listen(0, '127.0.0.1', r)); base = `127.0.0.1:${app.server.address().port}`; });
+before(async () => { app = createApp({ env: {}, db: await dbUji() }); await new Promise((r) => app.server.listen(0, '127.0.0.1', r)); base = `127.0.0.1:${app.server.address().port}`; });
 after(() => app.stop());
 
 function client(headers = {}) {
@@ -25,7 +26,7 @@ const PASS = randomBytes(9).toString('base64url');
 /** Akun uji langsung lewat modul akun, supaya tidak memakan jatah pembatas laju. */
 async function account(name) {
   const { user, recovery } = await app.accounts.register({ email: `uji${++n}@contoh.test`, name, password: PASS });
-  return { user, recovery, cookie: `sesi=${app.accounts.openSession(user.id)}` };
+  return { user, recovery, cookie: `sesi=${await app.accounts.openSession(user.id)}` };
 }
 const raw = (path, method = 'GET') => new Promise((r, j) => { const q = request({ host: '127.0.0.1', port: base.split(':')[1], path, method }, (res) => { res.resume(); res.on('end', () => r(res)); }); q.on('error', j); q.end(); });
 
@@ -109,9 +110,9 @@ test('POST dari situs lain ditolak', async () => {
   for (const origin of ['https://evil.example', null, `chrome-extension://${'a'.repeat(32)}`]) assert.equal((await call('/api/saya', { name: 'B' }, { cookie, origin })).status, 403);
 });
 test('ganti sandi dan pemulihan mengeluarkan semua perangkat', async () => {
-  const a = await account('R'); const other = app.accounts.openSession(a.user.id);
+  const a = await account('R'); const other = await app.accounts.openSession(a.user.id);
   const r = await app.accounts.recover({ email: a.user.email, code: a.recovery.toUpperCase().replaceAll('-', ' '), password: PASS + 'x' });
-  assert.equal(app.accounts.session(other), null);
+  assert.equal(await app.accounts.session(other), null);
   await assert.rejects(app.accounts.login({ email: a.user.email, password: PASS }), /tidak cocok/);
   await assert.rejects(app.accounts.recover({ email: a.user.email, code: a.recovery, password: PASS }), /tidak cocok/, 'kode lama hangus');
   await app.accounts.changePassword(a.user.id, { old: PASS + 'x', password: PASS }); assert.notEqual(r.recovery, a.recovery);
@@ -120,14 +121,14 @@ test('hapus akun butuh sandi dan memutus sambungan', async () => {
   const a = await account('H'); const c = client({ cookie: a.cookie }); await c.open; c.send({ t: 'create', url: 'https://youtu.be/aqz-KE-bpKQ' }); await c.next('joined');
   assert.equal((await call('/api/hapus-akun', { password: 'salah-sekali' }, { cookie: a.cookie })).status, 401);
   const closed = new Promise((r) => c.ws.on('close', r)); assert.equal((await call('/api/hapus-akun', { password: PASS }, { cookie: a.cookie })).status, 200);
-  assert.equal(await closed, 4001); assert.equal(app.accounts.q.byEmail.get(a.user.email), undefined);
+  assert.equal(await closed, 4001); assert.equal(await app.accounts.byEmail(a.user.email), undefined);
 });
 test('tebakan sandi dibatasi', async () => {
   let last; for (let i = 0; i < 12; i++) last = await call('/api/masuk', { email: 'tebak@contoh.test', password: 'salah-sekali' }); assert.equal(last.status, 429);
 });
 test('basis data tidak menyimpan sandi, kode, atau token mentah', async () => {
-  const a = await account('S'); const t = app.accounts.openSession(a.user.id);
-  const dump = JSON.stringify([app.accounts.db.prepare('SELECT * FROM users').all(), app.accounts.db.prepare('SELECT * FROM sessions').all()]);
+  const a = await account('S'); const t = await app.accounts.openSession(a.user.id);
+  const dump = JSON.stringify([await app.db.q('SELECT * FROM users'), await app.db.q('SELECT * FROM sessions')]);
   for (const s of [PASS, a.recovery, a.recovery.replaceAll('-', ''), t]) assert.ok(!dump.includes(s));
 });
 

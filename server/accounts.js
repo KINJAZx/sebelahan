@@ -1,9 +1,7 @@
 // Akun Sebelahan: daftar, masuk, sesi, dan pemulihan. Sandi layanan streaming tidak pernah sampai ke sini.
-import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import { mkdirSync } from 'node:fs';
-import path from 'node:path';
+import { kembar } from './db.js';
 import { cleanText, randomId } from './rooms.js';
 
 const derive = promisify(scrypt);
@@ -45,56 +43,40 @@ const plain = (v) => (typeof v === 'string' ? v.slice(0, 200).normalize('NFKC') 
 const newRecovery = () => randomId(16).match(/.{4}/g).join('-');
 const cleanCode = (v) => (typeof v === 'string' ? v.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 32) : '');
 
+const kursi = (seat) => (Number.isInteger(seat) && seat >= 0 && seat < 6 ? seat : Math.floor(Math.random() * 6));
+
 export class Accounts {
-  constructor(file = ':memory:', { now = Date.now } = {}) {
-    if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true });
-    this.now = now;
-    this.db = new DatabaseSync(file);
-    // Akun yang hanya memakai Google tidak punya sandi: `pass` dan `recovery` berisi teks kosong.
-    this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
-      CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, seat INTEGER NOT NULL DEFAULT 0, pass TEXT NOT NULL, recovery TEXT NOT NULL, created_at INTEGER NOT NULL) STRICT;
-      CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY, uid TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, parent TEXT REFERENCES sessions(hash) ON DELETE CASCADE, expires_at INTEGER NOT NULL) STRICT;
-      CREATE INDEX IF NOT EXISTS sessions_uid ON sessions(uid);`);
-    if (!this.db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'google')) this.db.exec('ALTER TABLE users ADD COLUMN google TEXT');
-    this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google) WHERE google IS NOT NULL');
-    const q = (sql) => this.db.prepare(sql);
-    this.q = {
-      add: q('INSERT INTO users(id,email,name,seat,pass,recovery,created_at) VALUES(?,?,?,?,?,?,?)'),
-      byEmail: q('SELECT * FROM users WHERE email=?'), byId: q('SELECT * FROM users WHERE id=?'),
-      profile: q('UPDATE users SET name=?, seat=? WHERE id=?'), secret: q('UPDATE users SET pass=?, recovery=? WHERE id=?'), remove: q('DELETE FROM users WHERE id=?'),
-      byGoogle: q('SELECT * FROM users WHERE google=?'), link: q('UPDATE users SET google=? WHERE id=?'),
-      open: q('INSERT INTO sessions(hash,uid,kind,parent,expires_at) VALUES(?,?,?,?,?)'),
-      session: q('SELECT s.kind, s.expires_at, u.* FROM sessions s JOIN users u ON u.id=s.uid WHERE s.hash=?'),
-      extend: q('UPDATE sessions SET expires_at=? WHERE hash=?'), close: q('DELETE FROM sessions WHERE hash=?'),
-      closeAll: q('DELETE FROM sessions WHERE uid=?'), expire: q('DELETE FROM sessions WHERE expires_at<?'),
-    };
+  constructor(db, { now = Date.now } = {}) { this.db = db; this.now = now; }
+  byId(id) { return this.db.satu('SELECT * FROM users WHERE id=$1', [id]); }
+  byEmail(email) { return this.db.satu('SELECT * FROM users WHERE email=$1', [email]); }
+  byGoogle(sub) { return this.db.satu('SELECT * FROM users WHERE google=$1', [sub]); }
+  /** Mengembalikan akun barunya, atau null bila email itu baru saja dipakai orang lain. */
+  async tambah({ id = randomId(16), email, name, seat, pass = '', recovery = '', google = null }) {
+    try { return await this.db.satu('INSERT INTO users(id,email,name,seat,pass,recovery,google,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *', [id, email, name, kursi(seat), pass, recovery, google, this.now()]); } catch (err) { if (kembar(err)) return null; throw err; }
   }
   view(u) { return { id: u.id, email: u.email, name: u.name, seat: u.seat, google: !!u.google, password: !!u.pass }; }
 
   async register({ email, name, password, seat } = {}) {
     const mail = readEmail(email), nick = readName(name), pass = readPassword(password);
-    if (this.q.byEmail.get(mail)) throw new AccountError('email', 'Email itu sudah terdaftar. Silakan masuk.', 409);
+    const terpakai = () => new AccountError('email', 'Email itu sudah terdaftar. Silakan masuk.', 409);
+    if (await this.byEmail(mail)) throw terpakai();
     const recovery = newRecovery();
-    const id = randomId(16);
     const [p, r] = await Promise.all([hashSecret(pass), hashSecret(cleanCode(recovery))]);
-    try { this.q.add.run(id, mail, nick, Number.isInteger(seat) && seat >= 0 && seat < 6 ? seat : Math.floor(Math.random() * 6), p, r, this.now()); } catch (err) {
-      if (/UNIQUE/.test(err.message)) throw new AccountError('email', 'Email itu sudah terdaftar. Silakan masuk.', 409);
-      throw err;
-    }
-    return { user: this.view(this.q.byId.get(id)), recovery };
+    const user = await this.tambah({ email: mail, name: nick, seat, pass: p, recovery: r }); if (!user) throw terpakai();
+    return { user: this.view(user), recovery };
   }
   async check(user, password) {
     const ok = await matches(plain(password), user?.pass || await DUMMY);
     return ok && !!user?.pass;
   }
   async login({ email, password } = {}) {
-    const user = this.q.byEmail.get(plain(email).trim().toLowerCase());
+    const user = await this.byEmail(plain(email).trim().toLowerCase());
     if (!await this.check(user, password)) throw new AccountError('password', "Email dan kata sandinya tidak cocok.", 401);
     return this.view(user);
   }
   async recover({ email, code, password } = {}) {
     const pass = readPassword(password);
-    const user = this.q.byEmail.get(plain(email).trim().toLowerCase());
+    const user = await this.byEmail(plain(email).trim().toLowerCase());
     if (!await matches(cleanCode(code), user?.recovery || await DUMMY) || !user?.recovery) throw new AccountError('code', "Email dan kode pemulihannya tidak cocok.", 401);
     return { user: this.view(user), recovery: await this.setPassword(user.id, pass) };
   }
@@ -104,60 +86,57 @@ export class Accounts {
    * atau dibuang bersama semua sesinya, supaya orang yang mendaftar dengan email orang lain tidak ikut masuk.
    */
   async google({ sub, email, name }, { seat, password, replace } = {}) {
-    const mine = this.q.byGoogle.get(sub); if (mine) return { user: this.view(mine) };
-    const mail = readEmail(email), old = this.q.byEmail.get(mail);
+    const mine = await this.byGoogle(sub); if (mine) return { user: this.view(mine) };
+    const mail = readEmail(email), old = await this.byEmail(mail);
     if (!old) {
-      const id = randomId(16), nick = cleanText(name, 24).replace(/\s+/g, ' ') || cleanText(mail.split('@')[0], 24) || 'Teman';
-      this.q.add.run(id, mail, nick, Number.isInteger(seat) && seat >= 0 && seat < 6 ? seat : Math.floor(Math.random() * 6), '', '', this.now()); this.q.link.run(sub, id);
-      return { user: this.view(this.q.byId.get(id)) };
+      const nick = cleanText(name, 24).replace(/\s+/g, ' ') || cleanText(mail.split('@')[0], 24) || 'Teman';
+      const baru = await this.tambah({ email: mail, name: nick, seat, google: sub }) || await this.byGoogle(sub);
+      if (!baru) throw new AccountError(null, 'Email itu baru saja didaftarkan. Coba lagi.', 409);
+      return { user: this.view(baru) };
     }
     if (old.google) throw new AccountError(null, 'Email itu tersambung ke akun Google lain.', 409);
     if (replace !== true) {
       if (password === undefined) throw new AccountError('link', 'Email itu sudah punya akun. Isi kata sandinya untuk menyambungkan Google.', 409);
       if (!await this.check(old, password)) throw new AccountError('password', 'Kata sandinya salah.', 401);
-    } else { this.q.secret.run('', '', old.id); this.q.closeAll.run(old.id); }
-    this.q.link.run(sub, old.id);
-    return { user: this.view(this.q.byId.get(old.id)), replaced: replace === true };
+    } else await this.rahasia(old.id, '', '');
+    return { user: this.view(await this.db.satu('UPDATE users SET google=$1 WHERE id=$2 RETURNING *', [sub, old.id])), replaced: replace === true };
   }
   async changePassword(uid, { old, password } = {}) {
     const pass = readPassword(password);
-    if (!await this.check(this.q.byId.get(uid), old)) throw new AccountError('old', "Itu bukan kata sandimu yang sekarang.", 401);
+    if (!await this.check(await this.byId(uid), old)) throw new AccountError('old', "Itu bukan kata sandimu yang sekarang.", 401);
     return this.setPassword(uid, pass);
   }
   /** Mengganti sandi selalu mengeluarkan semua perangkat dan membuat kode pemulihan baru. */
   async setPassword(uid, pass) {
     const recovery = newRecovery();
     const [p, r] = await Promise.all([hashSecret(pass), hashSecret(cleanCode(recovery))]);
-    this.q.secret.run(p, r, uid); this.q.closeAll.run(uid);
-    return recovery;
+    await this.rahasia(uid, p, r); return recovery;
   }
-  updateProfile(uid, { name, seat } = {}) {
+  rahasia(uid, pass, recovery) { return this.db.tx(async (q) => { await q('UPDATE users SET pass=$1, recovery=$2 WHERE id=$3', [pass, recovery, uid]); await q('DELETE FROM sessions WHERE uid=$1', [uid]); }); }
+  async updateProfile(uid, { name, seat } = {}) {
     const nick = readName(name);
-    this.q.profile.run(nick, Number.isInteger(seat) && seat >= 0 && seat < 6 ? seat : 0, uid);
-    return this.view(this.q.byId.get(uid));
+    return this.view(await this.db.satu('UPDATE users SET name=$1, seat=$2 WHERE id=$3 RETURNING *', [nick, Number.isInteger(seat) && seat >= 0 && seat < 6 ? seat : 0, uid]));
   }
   /** `sub`: akun Google yang baru saja dipilih, untuk akun tanpa sandi. */
   async remove(uid, { password } = {}, sub = null) {
-    const user = this.q.byId.get(uid);
+    const user = await this.byId(uid);
     if (sub && user?.google !== sub) throw new AccountError(null, 'Itu akun Google yang lain. Pilih yang kamu pakai untuk masuk.', 401);
     if (!sub && !await this.check(user, password)) throw new AccountError('password', "Kata sandinya salah.", 401);
-    this.q.remove.run(uid);
+    await this.db.q('DELETE FROM users WHERE id=$1', [uid]);
   }
 
-  openSession(uid) {
+  async openSession(uid) {
     const token = randomBytes(32).toString('base64url');
-    this.q.open.run(sha(token), uid, 'web', null, this.now() + TTL);
-    return token;
+    await this.db.q('INSERT INTO sessions(hash,uid,expires_at) VALUES($1,$2,$3)', [sha(token), uid, this.now() + TTL]); return token;
   }
-  session(token) {
+  async session(token) {
     if (typeof token !== 'string' || !/^[\w-]{43}$/.test(token)) return null;
-    const hash = sha(token), row = this.q.session.get(hash), now = this.now();
-    if (!row || row.kind !== 'web') return null;
-    if (row.expires_at < now) { this.q.close.run(hash); return null; }
-    if (row.expires_at - now < TTL - DAY) this.q.extend.run(now + TTL, hash);
+    const hash = sha(token), now = this.now(), row = await this.db.satu('SELECT s.expires_at, u.* FROM sessions s JOIN users u ON u.id=s.uid WHERE s.hash=$1', [hash]);
+    if (!row) return null;
+    if (row.expires_at < now) { await this.closeSession(token); return null; }
+    if (row.expires_at - now < TTL - DAY) await this.db.q('UPDATE sessions SET expires_at=$1 WHERE hash=$2', [now + TTL, hash]);
     return this.view(row);
   }
-  closeSession(token) { if (typeof token === 'string') this.q.close.run(sha(token)); }
-  sweep() { this.q.expire.run(this.now()); }
-  close() { this.db.close(); }
+  async closeSession(token) { if (typeof token === 'string') await this.db.q('DELETE FROM sessions WHERE hash=$1', [sha(token)]); }
+  sweep() { return this.db.q('DELETE FROM sessions WHERE expires_at<$1', [this.now()]); }
 }

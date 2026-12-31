@@ -1,4 +1,5 @@
-// Siapa yang sedang membuka Sebelahan, dan undangan party ke teman. Semuanya hanya di memori.
+// Siapa yang sedang membuka Sebelahan, dan undangan party ke teman. Tersimpan di database supaya sama di semua mesin.
+import { hilang } from './db.js';
 import { PartyError } from './rooms.js';
 
 const URUT = { offline: 0, online: 1, party: 2 };
@@ -6,79 +7,87 @@ const ULANG = 60_000, SIMPAN = 20; // undangan yang sama paling cepat dikirim la
 
 export class Kabar {
   /** `jeda`: berapa lama status turun ditahan, supaya pindah halaman tidak terlihat seperti pergi. */
-  constructor({ friends, rooms, jeda = 10_000 }) { Object.assign(this, { friends, rooms, jeda }); this.conns = new Map(); this.shown = new Map(); this.timers = new Map(); this.invites = new Map(); }
+  constructor({ db, pos, friends, ruang, now = Date.now, jeda = 10_000 }) { Object.assign(this, { db, pos, friends, ruang, now, jeda }); }
+  kirim(uid, msg) { return this.pos.kirim([['u', uid, msg]]); }
 
-  /** conn: { uid, send, seat() } dengan seat() berisi { room, member } bila sedang duduk di party. */
-  datang(conn) { if (!this.conns.has(conn.uid)) this.conns.set(conn.uid, new Set()); this.conns.get(conn.uid).add(conn); this.segarkan(conn.uid); }
-  pergi(conn) { const set = this.conns.get(conn.uid); if (!set?.delete(conn)) return; if (!set.size) this.conns.delete(conn.uid); this.segarkan(conn.uid); }
-  hitung(uid) { const set = this.conns.get(uid); return !set ? 'offline' : [...set].some((c) => c.seat()) ? 'party' : 'online'; }
-  status(uid) { return this.shown.get(uid) || 'offline'; }
-  segarkan(uid) {
-    const baru = this.hitung(uid); clearTimeout(this.timers.get(uid)); this.timers.delete(uid);
-    if (URUT[baru] >= URUT[this.status(uid)]) return this.umumkan(uid, baru);
-    this.timers.set(uid, setTimeout(() => { this.timers.delete(uid); this.umumkan(uid, this.hitung(uid)); }, this.jeda).unref());
+  /** Menandai soket ini duduk di sebuah ruang, atau tidak lagi (`room` null). Satu akun hanya punya satu kursi per ruang. */
+  async duduk(uid, conn, room) {
+    if (room) await this.db.q('UPDATE sambungan SET ruang=NULL WHERE uid=$1 AND ruang=$2 AND conn<>$3', [uid, room, conn]);
+    await this.db.q('UPDATE sambungan SET ruang=$2 WHERE conn=$1', [conn, room]); await this.segarkan(uid);
   }
-  umumkan(uid, status) {
-    if (status === this.status(uid)) return;
-    if (status === 'offline') this.shown.delete(uid); else this.shown.set(uid, status);
-    for (const f of this.friends.friendIds(uid)) this.kirim(f.uid, { t: 'kabar', jenis: 'status', id: f.id, status });
+  async berdiri(uid, room) { await this.db.q('UPDATE sambungan SET ruang=NULL WHERE uid=$1 AND ruang=$2', [uid, room]); await this.segarkan(uid); }
+  async pergi(uid, conn) { await this.db.q('DELETE FROM sambungan WHERE conn=$1', [conn]); await this.segarkan(uid); }
+
+  /** Status naik langsung diumumkan. Status turun menunggu `jeda`, lalu diselesaikan `turunkan`. */
+  async segarkan(uid, saatnya = false) {
+    let ganti = null;
+    try {
+      await this.db.tx(async (q) => {
+        await q("INSERT INTO hadir(uid,status) VALUES($1,'offline') ON CONFLICT DO NOTHING", [uid]);
+        const [lama] = await q('SELECT status, turun FROM hadir WHERE uid=$1 FOR UPDATE', [uid]), [s] = await q('SELECT count(*)::int AS n, count(ruang)::int AS duduk FROM sambungan WHERE uid=$1', [uid]);
+        const baru = s.duduk ? 'party' : s.n ? 'online' : 'offline', now = this.now();
+        if (URUT[baru] < URUT[lama.status] && !(saatnya && lama.turun && lama.turun <= now)) { if (!saatnya) await q('UPDATE hadir SET turun=$2 WHERE uid=$1', [uid, now + this.jeda]); return; }
+        await q('UPDATE hadir SET status=$2, turun=NULL WHERE uid=$1', [uid, baru]); if (baru !== lama.status) ganti = baru;
+      });
+    } catch (err) { if (hilang(err)) return; throw err; }
+    if (ganti) await this.pos.kirim((await this.friends.friendIds(uid)).map((f) => ['u', f.uid, { t: 'kabar', jenis: 'status', id: f.id, status: ganti }]));
   }
-  kirim(uid, msg) { for (const c of this.conns.get(uid) || []) c.send(msg); }
+  async turunkan() { for (const { uid } of await this.db.q('SELECT uid FROM hadir WHERE turun<=$1 LIMIT 100', [this.now()])) await this.segarkan(uid, true); }
 
   /** Daftar teman untuk satu orang, tanpa id akun. `room`: tandai siapa yang sudah ada di sana. */
-  teman(uid, room = null) {
-    const list = this.friends.list(uid), buka = ({ uid: other, ...x }) => x;
-    return { teman: list.teman.map((x) => ({ ...buka(x), status: this.status(x.uid), ...(room ? { disini: room.online.some((m) => m.uid === x.uid) } : {}) })), masuk: list.masuk.map(buka), keluar: list.keluar.map(buka), blokir: list.blokir };
+  async teman(uid, room = null) {
+    const list = await this.friends.list(uid), buka = ({ uid: other, ...x }) => x;
+    const status = new Map((await this.db.q('SELECT uid, status FROM hadir WHERE uid=ANY($1)', [list.teman.map((x) => x.uid)])).map((h) => [h.uid, h.status]));
+    const disini = room && await this.ruang.baca(room, (r) => new Set(r?.online.map((m) => m.uid)));
+    return { teman: list.teman.map((x) => ({ ...buka(x), status: status.get(x.uid) || 'offline', ...(room ? { disini: disini.has(x.uid) } : {}) })), masuk: list.masuk.map(buka), keluar: list.keluar.map(buka), blokir: list.blokir };
   }
-  /** Memberi tahu kedua pihak bahwa hubungannya berubah, di halaman Friends maupun di party yang sama. */
-  berubah(uid, other, { tell, rel, dari = '' } = {}) {
-    this.kirim(uid, { t: 'kabar', jenis: 'teman', permintaan: this.friends.incoming(uid) }); this.hubungan(uid, other);
-    if (!other || !tell) return;
-    this.kirim(other, { t: 'kabar', jenis: 'teman', permintaan: this.friends.incoming(other), ...(rel === 'sent' ? { dari } : {}) }); this.hubungan(other, uid);
+  /** Memberi tahu kedua pihak bahwa hubungannya berubah, di halaman Teman maupun di party yang sama. */
+  async berubah(uid, other, { tell, rel, dari = '' } = {}) {
+    const surat = [['u', uid, { t: 'kabar', jenis: 'teman', permintaan: await this.friends.incoming(uid) }], ...await this.hubungan(uid, other)];
+    if (other && tell) surat.push(['u', other, { t: 'kabar', jenis: 'teman', permintaan: await this.friends.incoming(other), ...(rel === 'sent' ? { dari } : {}) }], ...await this.hubungan(other, uid));
+    await this.pos.kirim(surat);
   }
-  hubungan(uid, other) {
-    if (!other) return;
-    for (const c of this.conns.get(uid) || []) { const s = c.seat(), m = s && [...s.room.members.values()].find((x) => x.uid === other); if (m) c.send({ t: 'hubungan', list: { [m.id]: this.friends.relation(uid, other) } }); }
+  async hubungan(uid, other) {
+    if (!other) return [];
+    const surat = [];
+    for (const { conn, ruang } of await this.db.q('SELECT conn, ruang FROM sambungan WHERE uid=$1 AND ruang IS NOT NULL', [uid])) {
+      const m = await this.ruang.baca(ruang, (r) => r && [...r.members.values()].find((x) => x.uid === other)); if (m) surat.push(['c', [conn], { t: 'hubungan', list: { [m.id]: await this.friends.relation(uid, other) } }]);
+    }
+    return surat;
   }
   /** Saat seseorang duduk: ia tahu hubungannya dengan semua orang di sana, dan sebaliknya. */
-  kenalkan(room, me) {
-    const list = {};
-    for (const m of room.members.values()) {
-      if (m.id === me.id) continue;
-      const rel = this.friends.relation(me.uid, m.uid); if (rel !== 'none') list[m.id] = rel;
-      const balik = this.friends.relation(m.uid, me.uid); if (balik !== 'none' && m.online) m.send({ t: 'hubungan', awal: true, list: { [me.id]: balik } });
+  async kenalkan(room, id, uid, conn) {
+    const orang = await this.ruang.baca(room, (r) => (r ? [...r.members.values()].filter((m) => m.id !== id).map((m) => ({ id: m.id, uid: m.uid, conn: m.online && m.send.conn })) : [])), rel = await this.friends.antara(uid, orang.map((m) => m.uid));
+    const list = {}, surat = [];
+    for (const m of orang) {
+      const [maju, balik] = rel.get(m.uid); if (maju !== 'none') list[m.id] = maju;
+      if (balik !== 'none' && m.conn) surat.push(['c', [m.conn], { t: 'hubungan', awal: true, list: { [id]: balik } }]);
     }
-    me.send({ t: 'hubungan', awal: true, list });
-    this.abaikan(me.uid, room.id);
+    await this.pos.kirim([['c', [conn], { t: 'hubungan', awal: true, list }], ...surat]);
+    await this.abaikan(uid, room);
   }
 
-  undang({ room, member }, id) {
-    const f = typeof id === 'string' && this.friends.friendIds(member.uid).find((x) => x.id === id), now = this.rooms.now();
+  /** dari: { room, uid, name, seat } */
+  async undang(dari, id) {
+    const f = typeof id === 'string' && (await this.friends.friendIds(dari.uid)).find((x) => x.id === id), now = this.now();
     if (!f) throw new PartyError('undang', 'Kamu hanya bisa mengundang orang di daftar temanmu.');
-    if (room.online.some((m) => m.uid === f.uid)) throw new PartyError('undang', 'Dia sudah ada di party ini.');
-    if (!this.invites.has(f.uid)) this.invites.set(f.uid, new Map());
-    const box = this.invites.get(f.uid), old = box.get(room.id);
-    if (old && now - old.at < ULANG) throw new PartyError('undang', 'Undangannya sudah sampai. Kamu bisa mengirimnya lagi satu menit lagi.');
-    box.delete(room.id); box.set(room.id, { at: now, uid: member.uid, name: member.name, seat: member.seat, baru: true });
-    while (box.size > SIMPAN) box.delete(box.keys().next().value);
-    this.kirim(f.uid, { t: 'kabar', jenis: 'undangan', undangan: this.undangan(f.uid).find((x) => x.room === room.id) });
+    if (await this.ruang.baca(dari.room, (r) => r?.online.some((m) => m.uid === f.uid))) throw new PartyError('undang', 'Dia sudah ada di party ini.');
+    const [baru] = await this.db.q(`INSERT INTO undangan(uid,ruang,dari,name,seat,at,baru) VALUES($1,$2,$3,$4,$5,$6,TRUE)
+      ON CONFLICT(uid,ruang) DO UPDATE SET dari=$3, name=$4, seat=$5, at=$6, baru=TRUE WHERE undangan.at<=$7 RETURNING uid`, [f.uid, dari.room, dari.uid, dari.name, dari.seat, now, now - ULANG]);
+    if (!baru) throw new PartyError('undang', 'Undangannya sudah sampai. Kamu bisa mengirimnya lagi satu menit lagi.');
+    await this.db.q('DELETE FROM undangan WHERE uid=$1 AND ruang NOT IN (SELECT ruang FROM undangan WHERE uid=$1 ORDER BY at DESC LIMIT $2)', [f.uid, SIMPAN]);
+    const undangan = (await this.undangan(f.uid)).find((x) => x.room === dari.room);
+    if (undangan) await this.kirim(f.uid, { t: 'kabar', jenis: 'undangan', undangan });
   }
   /** Undangan yang partynya masih ada dan pengirimnya masih teman. */
-  undangan(uid) {
-    const out = [];
-    for (const [room, v] of this.invites.get(uid) || []) {
-      const r = this.rooms.rooms.get(room);
-      if (!r || this.friends.relation(uid, v.uid) !== 'friend') { this.abaikan(uid, room); continue; }
-      if (v.baru) out.push({ room, name: v.name, seat: v.seat, title: r.video.title, service: r.video.service });
+  async undangan(uid) {
+    const semua = await this.db.q('SELECT ruang, dari, name, seat FROM undangan WHERE uid=$1 AND baru ORDER BY at DESC', [uid]), rel = await this.friends.antara(uid, semua.map((v) => v.dari)), out = [];
+    for (const v of semua) {
+      const video = rel.get(v.dari)[0] === 'friend' && await this.ruang.baca(v.ruang, (r) => r?.video);
+      if (video) out.push({ room: v.ruang, name: v.name, seat: v.seat, title: video.title, service: video.service }); else await this.abaikan(uid, v.ruang);
     }
-    return out.reverse();
+    return out;
   }
   /** Ditutup atau sudah diikuti. Waktunya tetap diingat supaya batas kirim ulang berlaku. */
-  abaikan(uid, room) {
-    const box = this.invites.get(uid), v = box?.get(room); if (!v) return;
-    if (this.rooms.rooms.has(room)) v.baru = false; else box.delete(room);
-    if (!box.size) this.invites.delete(uid);
-  }
-  sweep() { for (const [uid, box] of this.invites) for (const room of [...box.keys()]) if (!this.rooms.rooms.has(room)) this.abaikan(uid, room); }
-  close() { for (const t of this.timers.values()) clearTimeout(t); this.timers.clear(); }
+  abaikan(uid, room) { return this.db.q('UPDATE undangan SET baru=FALSE WHERE uid=$1 AND ruang=$2', [uid, room]); }
 }

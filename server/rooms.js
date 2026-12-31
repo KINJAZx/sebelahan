@@ -36,6 +36,19 @@ class Room {
   get online() { return [...this.members.values()].filter((m) => m.online); }
 }
 
+/** Ruang sebagai teks untuk disimpan. Pengirim pesan tiap orang diganti nama soketnya. */
+export const simpan = (room) => JSON.stringify({ ...room, members: [...room.members.values()].map(({ send, ...m }) => ({ ...m, conn: send?.conn ?? null })) });
+export function pulihkan(teks, kirim) {
+  const { members, ...isi } = JSON.parse(teks), room = Object.assign(Object.create(Room.prototype), isi);
+  room.members = new Map(members.map(({ conn, ...m }) => [m.id, { ...m, send: conn ? kirim(conn) : () => {} }])); return room;
+}
+/** Kapan `sweep` berikutnya perlu dijalankan untuk ruang ini, atau null. */
+export function waktuBangun(room) {
+  const saat = room.holdSince ? [room.holdSince + RULES.holdMax] : [];
+  if (room.online.length) for (const m of room.members.values()) { if (!m.online) saat.push(m.offlineAt + RULES.grace); } else if (room.emptySince) saat.push(room.emptySince + RULES.emptyTtl);
+  return saat.length ? Math.min(...saat) : null;
+}
+
 const publicMember = (room, m) => ({
   id: m.id, name: m.name, seat: m.seat, host: m.id === room.hostId, cam: m.cam, mic: m.mic, buffering: m.buffering, ad: m.ad, online: m.online, session: m.session,
 });
@@ -70,7 +83,13 @@ export class Rooms {
   join(user, msg, send) {
     const room = this.rooms.get(typeof msg.room === 'string' ? msg.room : '');
     if (!room) throw new PartyError('gone', 'Party ini sudah berakhir, atau link-nya salah.');
-    return this.enter(room, user, send);
+    return this.lanjut(room, user, msg, send) || this.enter(room, user, send);
+  }
+  /** Berpindah soket tanpa terlihat keluar: sesi, kamera, dan mikrofonnya tetap jalan. */
+  lanjut(room, user, msg, send) {
+    const m = typeof msg.lanjut === 'string' && [...room.members.values()].find((x) => x.uid === user.id && x.online && x.session === msg.lanjut);
+    if (!m) return null;
+    m.send = send; send({ t: 'joined', lanjut: true, you: m.id, room: room.id, serverTime: this.now() }); return { room, member: m };
   }
 
   enter(room, user, send) {

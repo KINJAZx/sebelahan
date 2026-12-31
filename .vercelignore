@@ -1,0 +1,9 @@
+data
+tests
+docs
+scripts
+.claude
+.env
+.env.*
+.DS_Store
+Dockerfile
