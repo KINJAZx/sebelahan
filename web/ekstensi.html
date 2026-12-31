@@ -16,13 +16,18 @@
 <section id="pasang-safari">
   <h2>Safari di Mac</h2>
   <div>
-    <p>Cukup unduh aplikasinya dan aktifkan sekali saja. Tidak perlu Xcode atau terminal.</p>
-    <p class="aksi"><a class="tombol" href="/download/sebelahan-safari.zip" download>Unduh untuk Safari (Mac)</a><a class="tombol garis" href="/start">Kembali pilih layanan</a></p>
+    <p>Cukup <strong>1 perintah di Terminal bawaan Mac</strong> (tanpa Xcode, tanpa ekstrak manual):</p>
+    <div class="perintah-box">
+      <code id="perintah-safari" translate="no">curl -fsSL https://sebelahan.com/install-safari.sh | bash</code>
+      <button type="button" class="tombol kecil" id="salin-safari">Salin perintah</button>
+    </div>
+    <p class="berhasil" id="salin-kabar" role="status"></p>
     <ol>
-      <li>Klik tombol <strong>Unduh untuk Safari (Mac)</strong> di atas — Safari langsung mengekstrak aplikasi <strong>{{merek}}</strong>.</li>
-      <li>Pindahkan aplikasi <strong>{{merek}}</strong> ke folder <strong>Applications</strong>, lalu buka aplikasinya dan tekan <strong>Buka Pengaturan Ekstensi Safari</strong>.</li>
-      <li>Centang <strong>{{merek}} — Nonton Bareng</strong> dan pilih <strong>Selalu Izinkan di Setiap Situs Web</strong> (<em>Always Allow on Every Website</em>). Jika belum muncul di daftar (karena versi gratis tanpa biaya Apple), buka tab <strong>Lanjutan / Advanced</strong> → centang opsi fitur pengembang web → lalu klik menu atas <strong>Develop → Allow Unsigned Extensions</strong>.</li>
+      <li>Buka <strong>Terminal</strong> bawaan Mac (<code>⌘ + Spasi</code> → ketik <code>Terminal</code>), tempel perintah di atas, lalu tekan <strong>Enter</strong>.</li>
+      <li>Jendela <strong>{{merek}}</strong> langsung terbuka — klik <strong>Buka Pengaturan Ekstensi Safari</strong>, centang <strong>{{merek}} — Nonton Bareng</strong>, lalu pilih <strong>Selalu Izinkan di Setiap Situs Web</strong>.</li>
     </ol>
+    <p class="petunjuk">Jika belum muncul di daftar (versi gratis tanpa biaya Apple): buka tab <strong>Lanjutan / Advanced</strong> → centang fitur pengembang web → klik menu atas <strong>Develop → Allow Unsigned Extensions</strong>.</p>
+    <p class="aksi"><a class="tombol garis" href="/download/sebelahan-safari.zip" download>Atau unduh manual (.zip)</a><a class="tombol garis" href="/start">Kembali pilih layanan</a></p>
   </div>
 </section>
 <section id="pasang-chrome">

@@ -205,4 +205,8 @@ test('autentikasi ekstensi Chrome & Safari memakai tiket sekali pakai', async ()
   await fetch(`http://${base}/api/ext/logout`, { method: 'POST', headers: { origin: safariOrigin, 'x-sebelahan-ext': '1', authorization: `Bearer ${token}` } });
   const afterLogout = await fetch(`http://${base}/api/ext/me`, { headers: { origin: safariOrigin, 'x-sebelahan-ext': '1', authorization: `Bearer ${token}` } });
   assert.equal((await afterLogout.json()).user, null);
+  const sh = await fetch(`http://${base}/install-safari.sh`);
+  assert.equal(sh.status, 200); assert.match(sh.headers.get('content-type'), /text\/plain/);
+  const shBody = await sh.text();
+  assert.ok(shBody.startsWith('#!/usr/bin/env bash') && shBody.includes('sebelahan-safari.zip'));
 });

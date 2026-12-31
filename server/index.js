@@ -21,7 +21,7 @@ import { firebaseConfig, pemeriksaGoogle } from './google.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml',
-  '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.mp4': 'video/mp4', '.webmanifest': 'application/manifest+json', '.zip': 'application/zip',
+  '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.sh': 'text/plain; charset=utf-8', '.mp4': 'video/mp4', '.webmanifest': 'application/manifest+json', '.zip': 'application/zip',
 };
 // [alamat, berkas, wajib masuk]
 const PAGES = [
@@ -218,7 +218,7 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
   }
   const allowedOrigins = (env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
 
-  const GZIP = new Set(['.js', '.css', '.svg', '.json']), packed = new Map(), gzipAsync = promisify(gzip);
+  const GZIP = new Set(['.js', '.css', '.svg', '.json', '.sh']), packed = new Map(), gzipAsync = promisify(gzip);
   async function serveFile(req, res, file, headers = {}) {
     let info;
     try { info = await stat(file); } catch { info = null; }
