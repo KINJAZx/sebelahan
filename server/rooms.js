@@ -23,6 +23,10 @@ export const cleanText = (v, max) => (typeof v === 'string'
 const cleanName = (v) => cleanText(v, RULES.nameLen).replace(/\s+/g, ' ') || 'Tamu';
 const cleanSeat = (v) => (Number.isInteger(v) && v >= 0 && v < 6 ? v : 0);
 const cleanPos = (v) => (Number.isFinite(v) && v >= 0 && v < 86_400 * 2 ? v : null);
+const formatWaktu = (s) => {
+  const n = Math.max(0, Math.floor(s)), j = Math.floor(n / 3600), dua = (x) => String(x).padStart(2, '0');
+  return `${j ? `${j}:` : ''}${j ? dua(Math.floor(n / 60) % 60) : Math.floor(n / 60)}:${dua(n % 60)}`;
+};
 
 export class PartyError extends Error {
   constructor(code, message) { super(message); this.code = code; }
@@ -143,11 +147,34 @@ export class Rooms {
         // Aksi yang dibuat untuk video sebelumnya tidak boleh mengubah video sekarang.
         if (msg.videoId !== undefined && msg.videoId !== room.video.videoId) return;
         const at = Number.isFinite(msg.at) ? Math.min(now, Math.max(now - 3000, msg.at)) : now;
+        const prevPlaying = room.playback.playing;
+        const prevPos = targetPosition(room.playback, at);
+        const delta = position - prevPos;
+        const geser = Math.abs(delta) >= 2 || (msg.geser === true && Math.abs(delta) >= 0.5);
+        const waktu = formatWaktu(position);
+        let kabar = '';
         // Filmnya diputar sendiri-sendiri di tab layanan: beri hitungan supaya semua menekan putar bersamaan.
-        if (msg.aba === true && msg.playing) { room.holdSince = 0; return this.setPlayback(room, { playing: true, position, at: now + RULES.aba, hold: false }, m.id); }
-        const hold = room.playback.hold && msg.playing;
-        if (!hold) room.holdSince = 0;
-        return this.setPlayback(room, { playing: msg.playing, position: position + (msg.playing && !hold ? (now - at) / 1000 : 0), at: now, hold }, m.id);
+        if (msg.aba === true && msg.playing) {
+          room.holdSince = 0;
+          this.setPlayback(room, { playing: true, position, at: now + RULES.aba, hold: false }, m.id);
+          kabar = `${m.name} memutar video (${waktu})`;
+        } else {
+          const hold = room.playback.hold && msg.playing;
+          if (!hold) room.holdSince = 0;
+          this.setPlayback(room, { playing: msg.playing, position: position + (msg.playing && !hold ? (now - at) / 1000 : 0), at: now, hold }, m.id);
+          if (msg.playing !== prevPlaying) {
+            kabar = geser
+              ? `${m.name} ${msg.playing ? 'memutar video dari' : 'menjeda video di'} ${waktu}`
+              : `${m.name} ${msg.playing ? 'memutar video' : 'menjeda video'} (${waktu})`;
+          } else if (geser) {
+            kabar = `${m.name} ${delta > 0 ? 'memajukan video ke' : 'memundurkan video ke'} ${waktu}`;
+          }
+        }
+        if (kabar) {
+          const sama = room.lastPlayLog && room.lastPlayLog.by === m.id && room.lastPlayLog.text === kabar && now - room.lastPlayLog.at < 1500;
+          if (!sama) { room.lastPlayLog = { by: m.id, text: kabar, at: now }; this.system(room, kabar); }
+        }
+        return;
       }
       case 'video': {
         const video = msg.url === undefined && cleanText(msg.title, 120) ? { ...room.video, title: '' } : resolveVideo(msg.url);

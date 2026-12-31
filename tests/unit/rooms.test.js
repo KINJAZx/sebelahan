@@ -142,3 +142,20 @@ test('party dari layanan saja, judul menyusul, dan hitung mundur', () => {
   s.tick(RULES.aba - 1000); assert.equal(s.rooms.info(room.id).position, 60, 'belum berjalan selama dihitung'); s.tick(3000); assert.equal(s.rooms.info(room.id).position, 62);
   s.rooms.handle(room, host, { t: 'lock', on: true }); s.rooms.handle(room, t.member, { t: 'play', playing: true, position: 5, at: s.t, aba: true }); assert.equal(b.last('play').denied, true); s.rooms.handle(room, t.member, { t: 'video', title: 'Lain' }); assert.equal(room.video.title, 'Film Uji');
 });
+test('putar, jeda, maju, dan mundur tercatat di chat beserta pelakunya', () => {
+  const s = setup(); const [a, b] = party(s);
+  const sys = (x) => x.send.got.filter((m) => m.t === 'chat' && m.entry.system).map((m) => m.entry.text);
+  s.rooms.handle(a.room, a.member, { t: 'play', playing: true, position: 0, at: s.t });
+  assert.equal(sys(b).at(-1), 'Ayu memutar video (0:00)');
+  s.tick(10_000);
+  s.rooms.handle(a.room, b.member, { t: 'play', playing: false, position: 10, at: s.t });
+  assert.equal(sys(a).at(-1), 'T1 menjeda video (0:10)');
+  s.rooms.handle(a.room, a.member, { t: 'play', playing: false, position: 30, at: s.t, geser: true });
+  assert.equal(sys(b).at(-1), 'Ayu memajukan video ke 0:30');
+  s.rooms.handle(a.room, b.member, { t: 'play', playing: false, position: 15, at: s.t, geser: true });
+  assert.equal(sys(a).at(-1), 'T1 memundurkan video ke 0:15');
+  const sebelum = sys(a).length;
+  s.rooms.handle(a.room, a.member, { t: 'lock', on: true });
+  s.rooms.handle(a.room, b.member, { t: 'play', playing: true, position: 25, at: s.t });
+  assert.equal(sys(a).length, sebelum + 1, 'aksi yang ditolak tidak menambah notif putar');
+});

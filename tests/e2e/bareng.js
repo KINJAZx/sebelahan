@@ -15,12 +15,11 @@ const detik = async (p) => { const t = await teks(p, '.jam-angka'), x = t.split(
 let room, w;
 
 await s.step('dua orang mendaftar', () => Promise.all([s.signUp(a, 'Ayu'), s.signUp(b, 'Budi')]));
-await s.step('klik Netflix di /start: beranda Netflix terbuka, tombol Create Party + logo Sebelahan melayang, lalu navbar & panel muncul setelah diklik', async () => {
+await s.step('satu klik di /start: Netflix langsung terbuka, sidebar melayang, dan ruangnya jadi tanpa layar perantara', async () => {
   await a.goto(`${s.origin}/start`); assert.equal((await a.$$('#daftar-layanan a')).length, SERVICES.length);
   const film = br.waitForTarget((t) => t.url().startsWith('https://www.netflix.com/')), layang = br.waitForTarget((t) => t.type() === 'page' && t.url() === 'about:blank' && t.browserContext() === a.browserContext());
   await a.click('#daftar-layanan li:nth-child(2) a'); await (await (await film).page()).close(); const j = s.watch(await (await layang).page(), 'langsung');
-  await j.waitForSelector('.layang-buat'); assert.ok(await j.$('.layang-merek img')); assert.equal(await teks(j, '.layang-buat'), 'Create Party'); assert.equal(await j.$('.layang-nav'), null); assert.equal(new URL(a.url()).pathname, '/start');
-  await j.click('.layang-buat'); await j.waitForSelector('.nb-seats li'); await j.waitForSelector('.layang-nav'); assert.equal(await j.$('.layang-tunggu'), null); assert.equal(await j.$eval('.nb-tutup', (e) => e.offsetWidth), 0); if (SHOT) await j.screenshot({ path: `${SHOT}/langsung.png` });
+  await j.waitForSelector('.nb-seats li'); await j.waitForSelector('.layang-nav'); assert.equal(await j.$('.layang-tunggu'), null); assert.equal(await j.$eval('.nb-tutup', (e) => e.offsetWidth), 0); if (SHOT) await j.screenshot({ path: `${SHOT}/langsung.png` });
   assert.match(a.url(), /\/room\/[a-z0-9]{10}$/); assert.equal(await a.$('.bawah'), null); await a.bringToFront(); await klik(a, '.sisi-kosong button', 'Kembalikan ke sini'); await a.waitForSelector('.sisi .nb-seats li'); room = a.url().split('/').at(-1);
   await a.waitForSelector('.nb-seats li'); assert.match(await teks(a, '.bareng-isi h1'), /Netflix/); assert.equal(await teks(a, '.jam-angka'), '0:00'); assert.equal(await a.$('#pemutar iframe'), null);
 });
@@ -43,8 +42,11 @@ await s.step('hitung mundur yang sama, lalu jam berjalan serempak', async () => 
   await klik(w, '.jam button', 'Putar bareng'); await until('hitungan', async () => await w.$('.jam.hitung') && await b.$('.jam.hitung')); const [x, y] = await Promise.all([teks(w, '.jam-angka'), teks(b, '.jam-angka')]); assert.ok(Math.abs(x - y) <= 1, `${x} ${y}`); if (SHOT) await Promise.all([w.screenshot({ path: `${SHOT}/hitung.png` }), b.screenshot({ path: `${SHOT}/hitung-b.png` })]);
   await until('putar sekarang', async () => await teks(w, '.jam-kata') === 'Putar sekarang' && await teks(b, '.jam-kata') === 'Putar sekarang'); await until('berjalan', async () => await detik(b) >= 2); const [p, q] = await Promise.all([detik(w), detik(b)]); assert.ok(Math.abs(p - q) <= 1, `${p} ${q}`); return `beda ${Math.abs(p - q)} dtk`;
 });
-await s.step('jeda menyebut nama, waktu bisa diatur', async () => {
+await s.step('jeda, maju, mundur, dan atur waktu tercatat di chat beserta pelakunya', async () => {
   await klik(b, '.jam button', 'Jeda bareng'); await until('kabar jeda', async () => /^Budi menjeda/.test(await teks(w, '.jam-kata'))); assert.equal(await detik(w), await detik(b));
+  await until('notif chat putar & jeda', () => w.$$eval('.nb-sys', (l) => l.some((e) => /^Ayu memutar video/.test(e.textContent)) && l.some((e) => /^Budi menjeda video/.test(e.textContent))));
+  await klik(b, '.jam button', '+10d'); await until('notif chat maju', () => w.$$eval('.nb-sys', (l) => l.some((e) => /^Budi memajukan video ke /.test(e.textContent))));
+  await klik(b, '.jam button', '-10d'); await until('notif chat mundur', () => w.$$eval('.nb-sys', (l) => l.some((e) => /^Budi memundurkan video ke /.test(e.textContent))));
   for (const [tulis, hasil] of [['1:02:30', '1:02:30'], ['12:30', '12:30']]) { await klik(b, '.jam button', 'Atur waktu'); await b.$eval('.jam-atur input', (e) => { e.value = ''; }); await b.type('.jam-atur input', tulis); await b.keyboard.press('Enter'); await until(hasil, async () => await teks(w, '.jam-angka') === hasil); }
   await klik(b, '.jam button', 'Atur waktu'); await b.$eval('.jam-atur input', (e) => { e.value = ''; }); await b.type('.jam-atur input', 'halo'); await b.keyboard.press('Enter'); assert.equal(await b.$eval('.jam-atur input', (e) => e.getAttribute('aria-invalid')), 'true'); await b.keyboard.press('Escape');
 });
@@ -72,17 +74,15 @@ await s.step('keluar dari panel melayang mengakhiri party dan menutup jendelanya
 await s.step('panel bisa ditutup dan dibuka lagi di ruang Netflix', async () => {
   await a.bringToFront(); await a.click('.nb-tutup'); assert.equal(await a.$eval('.sisi', (e) => e.offsetWidth), 0); await b.type('.nb-form input', 'halo'); await b.keyboard.press('Enter'); await until('hitungan pesan', () => a.$eval('.buka-sisi b', (e) => !e.hidden && e.textContent === '1')); if (SHOT) await a.screenshot({ path: `${SHOT}/netflix-tutup.png` }); await a.click('.buka-sisi'); assert.ok(await a.$eval('.sisi', (e) => e.offsetWidth > 300));
 });
-await s.step('layanan lain juga membuka beranda dan tombol Create Party di browser tanpa jendela melayang', async () => {
+await s.step('layanan lain juga langsung membuka beranda dan ruang party di browser tanpa jendela melayang', async () => {
   await b.bringToFront();
   for (const [i, x] of SERVICES.entries()) {
     if (['youtube', 'netflix'].includes(x.id)) continue;
     await b.goto(`${s.origin}/start`);
     const tabLayanan = br.waitForTarget((t) => t.url().startsWith(new URL(x.home).origin) && t.browserContext() === b.browserContext());
-    await b.click(`#daftar-layanan li:nth-child(${i + 1}) a`);
+    await Promise.all([b.waitForNavigation(), b.click(`#daftar-layanan li:nth-child(${i + 1}) a`)]);
     await (await (await tabLayanan).page()).close();
     await b.bringToFront();
-    await b.waitForSelector('#siap-layanan:not([hidden]) .siap-buat');
-    await Promise.all([b.waitForNavigation(), b.click('.siap-buat')]);
     await until(x.name, () => b.$eval('.bareng-isi a', (e, u) => e.href === u, x.home));
   }
 });
