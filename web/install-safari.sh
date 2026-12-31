@@ -9,15 +9,34 @@ if [ "$(uname -s)" != "Darwin" ]; then
   exit 1
 fi
 
-URL="https://sebelahan.com/download/sebelahan-safari.zip"
+PRIMARY_URL="https://sebelahan.com/download/sebelahan-safari.zip"
+MIRROR_URL="https://raw.githubusercontent.com/KINJAZx/sebelahan/main/web/download/sebelahan-safari.zip"
 TMP="$(mktemp -d)"
+ZIP="$TMP/sebelahan-safari.zip"
 trap 'rm -rf "$TMP"' EXIT
 
+download_zip() {
+  local src="$1"
+  rm -f "$ZIP"
+  curl -fsSL --retry 2 --retry-delay 1 "$src" -o "$ZIP" 2>/dev/null || return 1
+  unzip -tq "$ZIP" >/dev/null 2>&1 || return 1
+}
+
 echo "1/3 Mengunduh Ekstensi Safari Sebelahan..."
-curl -fsSL "$URL" -o "$TMP/sebelahan-safari.zip"
+if ! download_zip "$PRIMARY_URL"; then
+  echo "    Mencoba server cadangan..."
+  if ! download_zip "$MIRROR_URL"; then
+    echo "Gagal mengunduh paket ekstensi. Periksa koneksi internetmu, atau unduh manual di https://sebelahan.com/extension"
+    exit 1
+  fi
+fi
 
 echo "2/3 Memasang ke folder Applications..."
-ditto -x -k "$TMP/sebelahan-safari.zip" "$TMP/out"
+ditto -x -k "$ZIP" "$TMP/out"
+if [ ! -d "$TMP/out/Sebelahan.app" ]; then
+  echo "Paket tidak lengkap. Coba jalankan ulang perintah ini."
+  exit 1
+fi
 
 if [ -w "/Applications" ]; then
   DEST="/Applications/Sebelahan.app"
