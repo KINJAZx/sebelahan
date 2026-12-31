@@ -1,9 +1,9 @@
 // Sekali klik pada logo:
 // - Chrome/Edge komputer: tab layanan terbuka + sidebar party melayang (Document PiP) di atasnya.
-// - Safari/Firefox komputer (tanpa Document PiP): jendela layanan dibuka di sisi kiri + sidebar Sebelahan (376 px) berdampingan di sisi kanan tanpa saling menutupi.
+// - Safari/Firefox komputer (tanpa Document PiP): jendela layanan dibuka di sisi kiri (layar - 360 px) + sidebar Sebelahan (360 px) berdampingan tepat di sisi kanan.
 export const bisaLayang = 'documentPictureInPicture' in window;
 export const bisaSamping = () => !bisaLayang && Math.max(window.screen?.availWidth || 0, window.innerWidth || 0) >= 900;
-export const titipan = { jendela: null };
+export const titipan = { jendela: null, film: null, samping: null };
 
 const aset = (p) => new URL(p, location.origin).href;
 
@@ -25,7 +25,7 @@ export async function bukaJendela() {
 }
 
 function ukuranSamping() {
-  const lebarSisi = 376;
+  const lebarSisi = 360;
   const sw = Math.max(window.screen?.availWidth || 0, window.innerWidth || 1280);
   const sh = Math.max(window.screen?.availHeight || 0, window.innerHeight || 760);
   const ox = window.screen?.availLeft || 0;
@@ -34,12 +34,13 @@ function ukuranSamping() {
   return { lebarSisi, lebarFilm, sh, ox, oy };
 }
 
-/** Membuka jendela sidebar ramping (376 px) di sisi kanan layar. */
+/** Membuka jendela sidebar ramping (360 px) di sisi kanan layar. */
 export function bukaSamping(alamat = 'about:blank') {
   const { lebarSisi, lebarFilm, sh, ox, oy } = ukuranSamping();
   let w = null;
   try {
     w = window.open(alamat, 'sebelahan-sidebar', `popup=yes,width=${lebarSisi},height=${sh},left=${ox + lebarFilm},top=${oy},resizable=yes,scrollbars=no`);
+    if (w && !w.closed) titipan.samping = w;
   } catch { return null; }
   if (w && alamat === 'about:blank') {
     try {
@@ -51,15 +52,29 @@ export function bukaSamping(alamat = 'about:blank') {
   return w;
 }
 
-/** Membuka jendela layanan di sisi kiri (width = layar - 376 px) + jendela sidebar Sebelahan di kanan (376 px) agar tidak saling menutupi di Safari/Firefox. */
+/** Membuka jendela layanan di sisi kiri (width = layar - 360 px) + jendela sidebar Sebelahan di kanan (360 px) agar pas berdampingan di Safari/Firefox. */
 export function bukaBerdua(filmUrl, sidebarUrl = 'about:blank') {
   const { lebarFilm, sh, ox, oy } = ukuranSamping();
   let film = null;
   try {
     film = window.open(filmUrl, 'sebelahan-film', `popup=yes,width=${lebarFilm},height=${sh},left=${ox},top=${oy},resizable=yes,scrollbars=yes`);
+    if (film && !film.closed) titipan.film = film;
   } catch { film = null; }
   const samping = bukaSamping(sidebarUrl);
   return { film, samping };
+}
+
+/** Memfokuskan kembali jendela layanan di sisi kiri (atau membukanya lagi bila sudah ditutup). */
+export function fokusFilm(url) {
+  if (titipan.film && !titipan.film.closed) {
+    try { titipan.film.focus(); return titipan.film; } catch { /* buka ulang */ }
+  }
+  const { lebarFilm, sh, ox, oy } = ukuranSamping();
+  try {
+    const w = window.open(url, 'sebelahan-film', `popup=yes,width=${lebarFilm},height=${sh},left=${ox},top=${oy},resizable=yes,scrollbars=yes`);
+    if (w && !w.closed) { titipan.film = w; w.focus(); }
+    return w;
+  } catch { return null; }
 }
 
 export async function masukRuang(id, jendela) {

@@ -1,5 +1,5 @@
 import { el, get } from './api.js';
-import { bisaLayang, bisaSamping, bukaBerdua, bukaJendela, masukRuang } from './langsung.js';
+import { bisaLayang, bisaSamping, bukaBerdua, bukaJendela, masukRuang, titipan } from './langsung.js';
 import { logo } from '/shared/logo/logo.js';
 import { garisKursi, seat } from '/shared/panel/icons.js';
 import { serviceById } from '/shared/services.js';
@@ -40,7 +40,7 @@ if (info.status !== 200) {
       ...(sekali
         ? { href: info.video.url, target: '_blank', rel: 'noopener', onclick: async (e) => { if (gabungEkstensi(e)) return; if (ikut.ariaBusy) return e.preventDefault(); ikut.ariaBusy = 'true'; masukRuang(id, await bukaJendela()); } }
         : samping
-          ? { href: `/room/${id}`, onclick: (e) => { if (gabungEkstensi(e)) return; const { film, samping: sb } = bukaBerdua(info.video.url, `/room/${id}?sidebar=1`); if (sb && !sb.closed) sb.focus(); if (film && !film.closed) { e.preventDefault(); location.assign(`/room/${id}`); } } }
+          ? { href: `/room/${id}`, onclick: (e) => { if (gabungEkstensi(e)) return; const { film, samping: sb } = bukaBerdua(info.video.url, `/room/${id}?sidebar=1`); if (film && !film.closed) titipan.film = film; if (sb && !sb.closed) sb.focus(); if (film && !film.closed) { e.preventDefault(); masukRuang(id); } } }
           : { href: `/room/${id}`, onclick: (e) => { gabungEkstensi(e); } }),
     });
     show(...head, el('p', { className: 'aksi' }, ikut),

@@ -2,7 +2,7 @@
 // Filmnya terbuka di tab layanan itu sendiri. Di sini ada jam bersama, hitung mundur, kontrol maju/mundur, dan sidebar yang melayang di atas film.
 import { MEREK } from '/shared/merek.js';
 import { el } from './api.js';
-import { bisaSamping, bukaBerdua, bukaJendela, bukaSamping, dandani } from './langsung.js';
+import { bisaSamping, bukaBerdua, bukaJendela, bukaSamping, dandani, fokusFilm, titipan } from './langsung.js';
 import { logo } from '/shared/logo/logo.js';
 import { resolveVideo, serviceById } from '/shared/services.js';
 import { targetPosition } from '/shared/sync.js';
@@ -35,7 +35,7 @@ export class Bareng {
     if (this.modeSamping) { this.susunSamping(); return this.lukis(); }
     this.box.hidden = false; document.body.classList.add('bareng'); this.susun(); this.lukis();
   }
-  tutup() { if (!this.video) return; this.video = null; this.jendela?.close(); this.diam(); this.box.hidden = true; this.box.replaceChildren(); this.jam = []; document.body.classList.remove('bareng'); }
+  tutup() { if (!this.video) return; this.video = null; this.jendela?.close(); this.diam(); this.sampingKepala?.remove(); this.sampingKepala = null; this.jamSisi = null; this.sisi.classList.remove('sisi-berkontrol'); this.box.hidden = true; this.box.replaceChildren(); this.jam = []; document.body.classList.remove('bareng'); }
 
   /** Mode jendela sidebar samping khusus Safari & Firefox desktop (?sidebar=1). */
   susunSamping() {
@@ -49,7 +49,7 @@ export class Bareng {
     this.sampingSiap = true;
     const ikon = el('img', { src: '/assets/ikon.svg', alt: '', width: 20, height: 20 });
     this.navLabel = el('b', { textContent: this.layanan });
-    this.navLink = el('a', { className: 'layang-link', href: this.video.url, target: '_blank', rel: 'noopener', textContent: 'Beranda', title: `Buka ${this.layanan}` });
+    this.navLink = el('a', { className: 'layang-link', href: this.video.url, target: '_blank', rel: 'noopener', textContent: `Ke ${this.layanan}`, title: `Fokus ke ${this.layanan}`, onclick: (e) => { e.preventDefault(); fokusFilm(this.video.url); } });
     const penuh = el('a', { className: 'layang-tutup', href: location.pathname, textContent: 'Penuh', title: 'Buka tampilan ruang penuh' });
     const nav = el('header', { className: 'layang-nav' },
       el('div', { className: 'layang-merek', asli: true }, ikon, el('span', { textContent: MEREK }), this.navLabel),
@@ -92,7 +92,12 @@ export class Bareng {
   kirim(playing, position, { aba = playing, geser = false } = {}) {
     this.panel().send({ t: 'play', playing, position, at: this.now(), ...(aba ? { aba: true } : {}), ...(geser ? { geser: true } : {}), ...(this.video.videoId ? { videoId: this.video.videoId } : {}) });
   }
-  tekan() { this.siapkanBunyi(); this.kirim(!this.playback.playing, targetPosition(this.playback, this.now())); }
+  tekan() {
+    this.siapkanBunyi();
+    const mulai = !this.playback.playing;
+    this.kirim(mulai, targetPosition(this.playback, this.now()));
+    if (mulai && titipan.film && !titipan.film.closed) setTimeout(() => { try { titipan.film?.focus(); } catch { /* abaikan */ } }, 120);
+  }
   geser(detik) {
     if (!this.playback) return;
     this.siapkanBunyi();
@@ -112,7 +117,23 @@ export class Bareng {
 
   // --- Isi halaman
   susun() {
-    this.jam = this.jam.filter((j) => j === this.jamKecil); const info = this.infoLayanan, nama = info.name, v = this.video, bisa = 'documentPictureInPicture' in window, samping = bisaSamping();
+    this.jam = this.jam.filter((j) => j === this.jamKecil || j === this.jamSisi); const info = this.infoLayanan, nama = info.name, v = this.video, bisa = 'documentPictureInPicture' in window, samping = bisaSamping();
+    if (samping && !this.sampingKepala) {
+      const ikon = el('img', { src: '/assets/ikon.svg', alt: '', width: 20, height: 20 });
+      this.sisiLabel = el('b', { textContent: nama });
+      const keFilm = el('button', { type: 'button', className: 'layang-link', textContent: `Ke ${nama}`, title: `Fokuskan jendela ${nama}`, onclick: () => { this.siapkanBunyi(); fokusFilm(this.video.url); } });
+      const pisah = el('button', { type: 'button', className: 'layang-tutup', textContent: 'Pisahkan', title: 'Pisahkan sidebar ke jendela sendiri agar tidak menimpa film', onclick: () => { this.siapkanBunyi(); const w = bukaSamping(`${location.pathname}?sidebar=1`); if (w && !w.closed) w.focus(); } });
+      const nav = el('header', { className: 'layang-nav' },
+        el('div', { className: 'layang-merek', asli: true }, ikon, this.sisiLabel),
+        el('div', { className: 'layang-nav-aksi' }, keFilm, pisah),
+      );
+      this.jamSisi = this.buatJam();
+      this.sampingKepala = el('div', { className: 'sisi-samping-kepala' }, nav, this.jamSisi.akar);
+      this.sisi.classList.add('sisi-berkontrol');
+      this.sisi.prepend(this.sampingKepala);
+    } else if (this.sisiLabel) {
+      this.sisiLabel.textContent = nama;
+    }
     const buka = el('a', { className: 'tombol', href: v.url, target: '_blank', rel: 'noopener', textContent: `Buka ${nama}`, onclick: (e) => { this.siapkanBunyi(); if (bisa && !this.jendela) this.layang(); else if (samping) { e.preventDefault(); const { film, samping: sb } = bukaBerdua(v.url, `${location.pathname}?sidebar=1`); if (sb && !sb.closed) sb.focus(); else if (!film) window.open(v.url, '_blank', 'noopener'); } } });
     this.tombolLayang = bisa ? el('button', { type: 'button', className: 'tombol garis', onclick: () => { this.siapkanBunyi(); if (this.jendela) this.jendela.close(); else this.layang(); } }) : null;
     const tombolSamping = samping ? el('button', { type: 'button', className: 'tombol garis bareng-samping', textContent: 'Buka sidebar samping', onclick: () => { this.siapkanBunyi(); bukaSamping(`${location.pathname}?sidebar=1`); } }) : null;

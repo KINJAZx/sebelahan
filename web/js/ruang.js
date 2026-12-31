@@ -69,17 +69,35 @@ function atur(playback, opsi) {
   if (sisa > 300) { control.setPlayback({ ...playback, playing: false }, { ...opsi, force: true }); tunggu = setTimeout(() => control.setPlayback(playback, { force: true }), sisa); } else control.setPlayback(playback, opsi);
 }
 const judul = (t) => { document.title = `${t || 'Party nonton'} | ${MEREK}`; };
+let jagaSamping = null;
+function pantauSamping() {
+  clearInterval(jagaSamping);
+  if (modeSamping || !titipan.samping) return;
+  jagaSamping = setInterval(() => {
+    if (!titipan.samping || titipan.samping.closed) {
+      clearInterval(jagaSamping); jagaSamping = null; titipan.samping = null;
+      if (!panel || panel.ended) start();
+    }
+  }, 200);
+}
 function start() {
+  clearInterval(jagaSamping); jagaSamping = null;
   document.body.classList.remove('usai'); clearTimeout(tunggu); bareng.tutup(); control?.destroy(); player?.destroy(); player = null; videoId = null; turn++;
   panel = new Panel({ root: akar, server: location.origin, openLogin: () => location.assign(`/sign-in?next=${here}`), tutup: modeSamping ? null : () => { sisi(false); tombolSisi.focus(); } });
   control = new Controller({ send: (m) => panel.send(m), serverNow: () => panel.conn.serverNow(), mayControl: () => panel.mayControl, onBlocked: (on) => { main.hidden = !on; }, onDenied: () => panel.tell('Kontrol putar dikunci oleh host.') });
+  if (!modeSamping && titipan.samping && !titipan.samping.closed) {
+    panel.ended = true; panel.endReason = 'samping'; document.body.classList.add('usai');
+    panel.showCover('Sidebar party terbuka di jendela samping', 'Tutup jendela samping atau tekan tombol di bawah untuk kembali ke tab ini.', 'Pindah ke sini', () => { titipan.samping?.close(); titipan.samping = null; start(); });
+    pantauSamping();
+    return;
+  }
   panel.on('joined', (d) => { control.resetReports(); atur(d.playback, { force: true }); bareng.setPlayback(d.playback); judul(d.video.title); setVideo(d.video); })
     .on('playback', (d) => { atur(d.playback, d); bareng.setPlayback(d.playback, d); })
     .on('video', (d) => { atur(d.playback, { force: true }); bareng.setPlayback(d.playback); judul(d.video.title); setVideo(d.video); })
     .on('title', (title) => { judul(title); if (bareng.aktif) bareng.tampil({ ...bareng.video, title }); })
     .on('chat', () => { if (document.body.classList.contains('tanpa-sisi')) hitung(belumDibaca + 1); })
     .on('lock', () => { pilihan.izin(); alat(); }).on('host', () => { pilihan.izin(); alat(); })
-    .on('ended', () => { titipan.jendela?.close(); titipan.jendela = null; pilihan.tutup(); sisi(true); document.body.classList.add('usai'); clearTimeout(tunggu); bareng.tutup(); control.destroy(); player?.destroy(); player = null; main.hidden = true; })
+    .on('ended', (reason) => { titipan.jendela?.close(); titipan.jendela = null; pilihan.tutup(); sisi(true); document.body.classList.add('usai'); clearTimeout(tunggu); bareng.tutup(); control.destroy(); player?.destroy(); player = null; main.hidden = true; if (reason === 'replaced' && titipan.samping) pantauSamping(); })
     .on('retry', start);
   panel.start({ t: 'join', room: id });
 }
