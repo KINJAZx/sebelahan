@@ -1,6 +1,6 @@
 // Sekali klik pada logo:
 // - Chrome/Edge komputer: tab layanan terbuka + sidebar party melayang (Document PiP) di atasnya.
-// - Safari/Firefox komputer (tanpa Document PiP): jendela sidebar samping ramping (376 px) terbuka di sisi kanan + jendela utama langsung menuju beranda layanan.
+// - Safari/Firefox komputer (tanpa Document PiP): jendela layanan dibuka di sisi kiri + sidebar Sebelahan (376 px) berdampingan di sisi kanan tanpa saling menutupi.
 export const bisaLayang = 'documentPictureInPicture' in window;
 export const bisaSamping = () => !bisaLayang && Math.max(window.screen?.availWidth || 0, window.innerWidth || 0) >= 900;
 export const titipan = { jendela: null };
@@ -24,26 +24,42 @@ export async function bukaJendela() {
   } catch { return null; }
 }
 
-/** Alternatif untuk Safari & Firefox desktop: membuka jendela sidebar ramping di sisi kanan layar. Harus dipanggil sinkron saat klik. */
-export function bukaSamping(alamat = 'about:blank') {
-  const lebar = 376;
+function ukuranSamping() {
+  const lebarSisi = 376;
   const sw = Math.max(window.screen?.availWidth || 0, window.innerWidth || 1280);
   const sh = Math.max(window.screen?.availHeight || 0, window.innerHeight || 760);
-  const kiri = (window.screen?.availLeft || 0) + Math.max(0, sw - lebar);
-  const atas = window.screen?.availTop || 0;
+  const ox = window.screen?.availLeft || 0;
+  const oy = window.screen?.availTop || 0;
+  const lebarFilm = Math.max(600, sw - lebarSisi);
+  return { lebarSisi, lebarFilm, sh, ox, oy };
+}
+
+/** Membuka jendela sidebar ramping (376 px) di sisi kanan layar. */
+export function bukaSamping(alamat = 'about:blank') {
+  const { lebarSisi, lebarFilm, sh, ox, oy } = ukuranSamping();
   let w = null;
   try {
-    w = window.open(alamat, 'sebelahan-sidebar', `popup=yes,width=${lebar},height=${sh},left=${kiri},top=${atas},resizable=yes,scrollbars=no`);
+    w = window.open(alamat, 'sebelahan-sidebar', `popup=yes,width=${lebarSisi},height=${sh},left=${ox + lebarFilm},top=${oy},resizable=yes,scrollbars=no`);
   } catch { return null; }
   if (w && alamat === 'about:blank') {
     try {
       const d = dandani(w), p = d.createElement('p');
-      d.title = 'Sebelahan';
-      p.className = 'layang-tunggu'; p.textContent = 'Menyiapkan sidebar party…';
+      d.title = 'Sebelahan'; p.className = 'layang-tunggu'; p.textContent = 'Menyiapkan sidebar party…';
       d.body.replaceChildren(p);
     } catch { /* abaikan bila browser membatasi about:blank */ }
   }
   return w;
+}
+
+/** Membuka jendela layanan di sisi kiri (width = layar - 376 px) + jendela sidebar Sebelahan di kanan (376 px) agar tidak saling menutupi di Safari/Firefox. */
+export function bukaBerdua(filmUrl, sidebarUrl = 'about:blank') {
+  const { lebarFilm, sh, ox, oy } = ukuranSamping();
+  let film = null;
+  try {
+    film = window.open(filmUrl, 'sebelahan-film', `popup=yes,width=${lebarFilm},height=${sh},left=${ox},top=${oy},resizable=yes,scrollbars=yes`);
+  } catch { film = null; }
+  const samping = bukaSamping(sidebarUrl);
+  return { film, samping };
 }
 
 export async function masukRuang(id, jendela) {

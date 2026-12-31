@@ -1,5 +1,5 @@
 import { el, post } from './api.js';
-import { bisaLayang, bisaSamping, bukaJendela, bukaSamping, masukRuang } from './langsung.js';
+import { bisaLayang, bisaSamping, bukaBerdua, bukaJendela, masukRuang } from './langsung.js';
 import { logo, petakLogo } from '/shared/logo/logo.js';
 
 const galat = document.getElementById('layanan-g'), kunci = document.getElementById('kunci'), pita = document.getElementById('pita-ekstensi');
@@ -28,20 +28,21 @@ async function pilih(s, petak, e) {
     sibuk = false; petak.removeAttribute('aria-busy'); if (r.status === 401) location.assign('/sign-in?next=/start'); else galat.textContent = r.error;
     return;
   }
-  // 2. Safari / Firefox komputer (tanpa Document PiP): buka sidebar samping 376 px di kanan + alihkan jendela utama langsung ke beranda provider!
+  // 2. Safari / Firefox komputer (tanpa Document PiP):
+  // Buka layanan di jendela KIRI (lebar layar - 376 px) + sidebar Sebelahan di KANAN (376 px) supaya berdampingan tanpa saling menimpa!
   if (bisaSamping()) {
     e.preventDefault();
-    const samping = bukaSamping();
+    const { film, samping } = bukaBerdua(s.home);
     const r = await post('/api/party', { service: s.id, locked: kunci.checked });
     if (r.ok) {
       if (samping && !samping.closed) {
         samping.location.replace(`${location.origin}/room/${r.room}?sidebar=1`);
-        location.assign(s.home);
-        return;
+        samping.focus();
       }
+      // Tetap buka ruang party di jendela ini (sidebar 360 px menempel di tepi kanan — tetap terlihat di samping jendela film meski Safari hanya mengizinkan 1 popup!).
       return location.assign(`/room/${r.room}`);
     }
-    samping?.close(); sibuk = false; petak.removeAttribute('aria-busy'); if (r.status === 401) location.assign('/sign-in?next=/start'); else galat.textContent = r.error;
+    film?.close(); samping?.close(); sibuk = false; petak.removeAttribute('aria-busy'); if (r.status === 401) location.assign('/sign-in?next=/start'); else galat.textContent = r.error;
     return;
   }
   // 3. Chrome / Edge komputer (Document PiP) atau HP: tab layanan terbuka + sidebar melayang bila didukung.

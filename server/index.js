@@ -207,7 +207,8 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
     try { info = await stat(file); } catch { info = null; }
     if (!info || !info.isFile()) return false;
     const tag = `"${(env.VERCEL_DEPLOYMENT_ID || '').slice(-8)}${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}"`;
-    const head = { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', etag: tag, 'cache-control': 'no-cache', 'accept-ranges': 'bytes', ...(env.VERCEL ? { 'vercel-cdn-cache-control': 'public, max-age=31536000' } : {}), ...headers };
+    const cache = env.VERCEL && GZIP.has(path.extname(file)) ? 'private, no-cache, must-revalidate' : 'no-cache';
+    const head = { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', etag: tag, 'cache-control': cache, 'accept-ranges': 'bytes', ...(env.VERCEL ? { 'vercel-cdn-cache-control': 'public, max-age=31536000' } : {}), ...headers };
     if (req.headers['if-none-match'] === tag) { res.writeHead(304, head).end(); return true; }
     if (GZIP.has(path.extname(file)) && info.size > 1024 && !req.headers.range && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
       let hit = packed.get(file);

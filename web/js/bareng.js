@@ -2,7 +2,7 @@
 // Filmnya terbuka di tab layanan itu sendiri. Di sini ada jam bersama, hitung mundur, kontrol maju/mundur, dan sidebar yang melayang di atas film.
 import { MEREK } from '/shared/merek.js';
 import { el } from './api.js';
-import { bisaSamping, bukaJendela, bukaSamping, dandani } from './langsung.js';
+import { bisaSamping, bukaBerdua, bukaJendela, bukaSamping, dandani } from './langsung.js';
 import { logo } from '/shared/logo/logo.js';
 import { resolveVideo, serviceById } from '/shared/services.js';
 import { targetPosition } from '/shared/sync.js';
@@ -113,9 +113,9 @@ export class Bareng {
   // --- Isi halaman
   susun() {
     this.jam = this.jam.filter((j) => j === this.jamKecil); const info = this.infoLayanan, nama = info.name, v = this.video, bisa = 'documentPictureInPicture' in window, samping = bisaSamping();
-    const buka = el('a', { className: 'tombol', href: v.url, target: '_blank', rel: 'noopener', textContent: `Buka ${nama}`, onclick: () => { this.siapkanBunyi(); if (bisa && !this.jendela) this.layang(); } });
+    const buka = el('a', { className: 'tombol', href: v.url, target: '_blank', rel: 'noopener', textContent: `Buka ${nama}`, onclick: (e) => { this.siapkanBunyi(); if (bisa && !this.jendela) this.layang(); else if (samping) { e.preventDefault(); const { film, samping: sb } = bukaBerdua(v.url, `${location.pathname}?sidebar=1`); if (sb && !sb.closed) sb.focus(); else if (!film) window.open(v.url, '_blank', 'noopener'); } } });
     this.tombolLayang = bisa ? el('button', { type: 'button', className: 'tombol garis', onclick: () => { this.siapkanBunyi(); if (this.jendela) this.jendela.close(); else this.layang(); } }) : null;
-    const tombolSamping = samping ? el('button', { type: 'button', className: 'tombol garis bareng-samping', textContent: 'Buka sidebar samping', onclick: () => { this.siapkanBunyi(); const w = bukaSamping(`${location.pathname}?sidebar=1`); if (w && !w.closed) location.assign(v.url); } }) : null;
+    const tombolSamping = samping ? el('button', { type: 'button', className: 'tombol garis bareng-samping', textContent: 'Buka sidebar samping', onclick: () => { this.siapkanBunyi(); bukaSamping(`${location.pathname}?sidebar=1`); } }) : null;
     const galat = el('p', { className: 'galat', attrs: { role: 'alert' } }), isi = el('input', { id: 'film', type: 'text', maxLength: 500, autocomplete: 'off', placeholder: 'Judul atau link', oninput: () => { galat.textContent = ''; } });
     const film = el('form', { className: 'nama-film', onsubmit: (e) => {
       e.preventDefault(); const teks = isi.value.trim(); if (!teks) return isi.focus();

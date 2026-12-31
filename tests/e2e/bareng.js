@@ -23,20 +23,22 @@ await s.step('satu klik di /start: Netflix langsung terbuka, sidebar melayang, d
   assert.match(a.url(), /\/room\/[a-z0-9]{10}$/); assert.equal(await a.$('.bawah'), null); await a.bringToFront(); await klik(a, '.sisi-kosong button', 'Kembalikan ke sini'); await a.waitForSelector('.sisi .nb-seats li'); room = a.url().split('/').at(-1);
   await a.waitForSelector('.nb-seats li'); assert.match(await teks(a, '.bareng-isi h1'), /Netflix/); assert.equal(await teks(a, '.jam-angka'), '0:00'); assert.equal(await a.$('#pemutar iframe'), null);
 });
-await s.step('teman di Safari/tanpa PiP bergabung lewat link: jendela utama ke Netflix + sidebar samping 376 px terbuka', async () => {
+await s.step('teman di Safari/tanpa PiP bergabung lewat link: jendela film kiri + sidebar samping 376 px kanan terbuka berdampingan', async () => {
   await b.goto(`${s.origin}/join/${room}`); await until('undangan', () => b.$('#undangan a.tombol')); assert.equal(await b.$eval('#undangan a.tombol', (e) => e.textContent), 'Ikut party');
+  const filmTarget = br.waitForTarget((t) => t.url().startsWith('https://www.netflix.com/') && t.browserContext() === b.browserContext());
   const sampingTarget = br.waitForTarget((t) => t.url().includes(`/room/${room}?sidebar=1`) && t.browserContext() === b.browserContext());
   await Promise.all([b.waitForNavigation(), b.click('#undangan a.tombol')]);
-  assert.ok(b.url().startsWith('https://www.netflix.com/'), 'jendela utama Safari langsung ke Netflix');
+  const filmWin = await (await filmTarget).page();
+  assert.ok(filmWin.url().startsWith('https://www.netflix.com/'), 'jendela film kiri terbuka ke Netflix');
   const sb = s.watch(await (await sampingTarget).page(), 'Budi-sidebar');
   await until('sidebar samping Safari aktif', () => sb.$('.mode-samping .layang-nav'));
   await until('berdua di sidebar Safari', () => sb.$('.nb-seats li + li'));
   await sb.setViewport({ width: 376, height: 760 }); await sleep(120);
   const potongSb = await sb.evaluate(() => [...document.querySelectorAll('.layang-nav, .jam, .nb-top, .nb-form, .nb-tools')].filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > innerHeight + 1 || r.right > innerWidth + 1 || r.left < 0; }).map((e) => e.className));
   assert.deepEqual(potongSb, [], 'sidebar samping 376x760 tidak boleh terpotong');
-  await sb.close();
-  // Lanjutkan pengujian halaman penuh di tab Budi untuk memverifikasi kontrol & layout ruang penuh tanpa PiP.
-  await b.goto(`${s.origin}/room/${room}`); await until('berdua', () => a.$('.nb-seats li + li'));
+  await filmWin.close(); await sb.close();
+  // Lanjutkan pengujian halaman penuh di tab Budi (sudah berada di /room/<room>).
+  await b.bringToFront(); await until('berdua', () => a.$('.nb-seats li + li'));
   assert.match(await teks(b, '.bareng-isi h1 + p'), /sebelah/); assert.ok(!(await teks(b, '.bareng-isi')).includes('Layangkan'));
 });
 await s.step('satu klik membuka Netflix dan panel melayang', async () => {
@@ -86,17 +88,18 @@ await s.step('keluar dari panel melayang mengakhiri party dan menutup jendelanya
 await s.step('panel bisa ditutup dan dibuka lagi di ruang Netflix', async () => {
   await a.bringToFront(); await a.click('.nb-tutup'); assert.equal(await a.$eval('.sisi', (e) => e.offsetWidth), 0); await b.type('.nb-form input', 'halo'); await b.keyboard.press('Enter'); await until('hitungan pesan', () => a.$eval('.buka-sisi b', (e) => !e.hidden && e.textContent === '1')); if (SHOT) await a.screenshot({ path: `${SHOT}/netflix-tutup.png` }); await a.click('.buka-sisi'); assert.ok(await a.$eval('.sisi', (e) => e.offsetWidth > 300));
 });
-await s.step('layanan lain di Safari/tanpa PiP langsung membuka beranda di jendela utama + sidebar samping 376 px', async () => {
+await s.step('layanan lain di Safari/tanpa PiP membuka jendela film kiri + sidebar samping 376 px berdampingan', async () => {
   await b.setViewport({ width: 1280, height: 760 }); await b.bringToFront();
   for (const [i, x] of SERVICES.entries()) {
     if (['youtube', 'netflix'].includes(x.id)) continue;
     await b.goto(`${s.origin}/start`);
+    const filmTarget = br.waitForTarget((t) => t.url().startsWith(new URL(x.home).origin) && t.browserContext() === b.browserContext());
     const sbTarget = br.waitForTarget((t) => t.url().includes('?sidebar=1') && t.browserContext() === b.browserContext());
     await Promise.all([b.waitForNavigation(), b.click(`#daftar-layanan li:nth-child(${i + 1}) a`)]);
-    assert.ok(b.url().startsWith(new URL(x.home).origin), `${x.name} di jendela utama`);
+    const filmWin = await (await filmTarget).page();
     const sb = await (await sbTarget).page();
     await until(x.name, () => sb.$eval('.layang-link', (e, u) => e.href === u, x.home));
-    await sb.close();
+    await filmWin.close(); await sb.close();
   }
 });
 await s.step('alamat pemasangan lama menuju halaman mulai', async () => { await a.goto(`${s.origin}/install`); assert.equal(new URL(a.url()).pathname, '/start'); assert.equal((await fetch(`${s.origin}/download/sebelahan-extension-1.0.0.zip`)).status, 404); });
