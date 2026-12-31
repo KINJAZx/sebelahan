@@ -4,9 +4,16 @@
 <body>
 <!--atas-->
 <main id="content">
-<div class="kepala-halaman"><div class="wadah"><h1>Mau nonton apa?</h1><p>Klik logonya untuk langsung membuka layanan streaming pilihanmu.</p></div></div>
-<div class="wadah mulai"><div class="pita-ekstensi" id="pita-ekstensi" hidden><p><strong>Ingin tombol Create Party &amp; sidebar langsung di dalam Netflix dan layanan lain?</strong> Pasang ekstensi {{merek}} untuk Chrome, Edge, atau Safari.</p><a class="tombol kecil" href="/extension">Pasang ekstensi</a></div><ul class="petak-logo buka-layanan" id="daftar-layanan"></ul><p class="galat" id="layanan-g" role="alert"></p>
-<label class="centang"><input type="checkbox" id="kunci"> Hanya aku yang mengatur pemutaran</label></div>
+<div class="kepala-halaman"><div class="wadah"><h1>Mau nonton apa?</h1><p>Pilih layanan streaming di bawah untuk langsung masuk ke berandanya dan memulai party bareng teman.</p></div></div>
+<div class="wadah mulai">
+  <div class="pita-ekstensi" id="pita-ekstensi" hidden>
+    <div><strong>Biar tombol Create Party &amp; sidebar menyatu di 1 tab</strong><p>Pasang ekstensi gratis {{merek}} untuk Safari Mac (1 perintah Terminal), Chrome, Edge, atau Brave.</p></div>
+    <a class="tombol kecil" href="/extension">Pasang ekstensi</a>
+  </div>
+  <ul class="petak-logo buka-layanan" id="daftar-layanan"></ul>
+  <p class="galat" id="layanan-g" role="alert"></p>
+  <div class="mulai-opsi"><label class="centang"><input type="checkbox" id="kunci"> Hanya aku yang mengatur pemutaran</label></div>
+</div>
 </main>
 <!--bawah-->
 <script type="module" src="/js/mulai.js"></script>
