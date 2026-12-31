@@ -3,8 +3,6 @@ const daftar = document.getElementById('panduan-ekstensi');
 const status = document.getElementById('status-ekstensi');
 const safari = document.getElementById('pasang-safari');
 const chrome = document.getElementById('pasang-chrome');
-const perintah = document.getElementById('perintah-safari');
-const salinBtn = document.getElementById('salin-safari');
 const salinKabar = document.getElementById('salin-kabar');
 
 const ua = navigator.userAgent;
@@ -19,24 +17,27 @@ const cek = () => {
 cek();
 setTimeout(cek, 300);
 
-if (salinBtn && perintah) {
+for (const btn of document.querySelectorAll('[data-salin]')) {
   let t;
-  salinBtn.addEventListener('click', async () => {
-    const teks = perintah.textContent.trim();
+  const labelAwal = btn.textContent;
+  btn.addEventListener('click', async () => {
+    const target = document.getElementById(btn.dataset.salin);
+    if (!target) return;
+    const teks = target.textContent.trim();
     try {
       await navigator.clipboard.writeText(teks);
     } catch {
       const r = document.createRange();
-      r.selectNodeContents(perintah);
+      r.selectNodeContents(target);
       const sel = getSelection();
       sel.removeAllRanges();
       sel.addRange(r);
       document.execCommand('copy');
       sel.removeAllRanges();
     }
-    salinBtn.textContent = 'Tersalin';
+    btn.textContent = 'Tersalin';
     if (salinKabar) salinKabar.textContent = 'Perintah tersalin. Tempel di Terminal Mac lalu tekan Enter.';
     clearTimeout(t);
-    t = setTimeout(() => { salinBtn.textContent = 'Salin perintah'; }, 2200);
+    t = setTimeout(() => { btn.textContent = labelAwal; }, 2200);
   });
 }

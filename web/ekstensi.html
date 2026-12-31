@@ -19,18 +19,25 @@
       </div>
       <div class="perintah-box">
         <code id="perintah-safari" translate="no">curl -fsSL https://sebelahan.com/install-safari.sh | bash</code>
-        <button type="button" class="tombol kecil" id="salin-safari">Salin perintah</button>
+        <button type="button" class="tombol kecil" data-salin="perintah-safari">Salin perintah</button>
       </div>
       <p class="berhasil" id="salin-kabar" role="status"></p>
       <ol class="ekstensi-langkah">
         <li>Buka <strong>Terminal</strong> bawaan Mac (<code>⌘ + Spasi</code> → ketik <code>Terminal</code>), tempel perintah di atas, lalu tekan <strong>Enter</strong>.</li>
         <li>Jendela <strong>{{merek}}</strong> langsung terbuka—klik <strong>Buka Pengaturan Ekstensi Safari</strong>, centang <strong>{{merek}} — Nonton Bareng</strong>, lalu pilih <strong>Selalu Izinkan di Setiap Situs Web</strong>.</li>
       </ol>
-      <details class="ekstensi-catatan">
-        <summary>Belum muncul di daftar Ekstensi Safari?</summary>
-        <p>Karena versi ini gratis tanpa biaya Apple, buka tab <strong>Lanjutan / Advanced</strong> di Pengaturan Safari → centang fitur pengembang web → lalu klik menu atas <strong>Develop → Allow Unsigned Extensions</strong>.</p>
-      </details>
-      <p class="aksi"><a class="tombol garis kecil" href="/download/sebelahan-safari.zip" download>Unduh manual (.zip)</a></p>
+      <div class="ekstensi-bawah">
+        <details class="ekstensi-catatan">
+          <summary>Belum muncul di Safari atau jaringan menolak perintah di atas?</summary>
+          <p><strong>Belum muncul di daftar Ekstensi:</strong> buka tab <strong>Lanjutan / Advanced</strong> di Pengaturan Safari → centang fitur pengembang web → klik menu atas <strong>Develop → Allow Unsigned Extensions</strong>.</p>
+          <p><strong>Jaringan/Wi-Fi memblokir curl ke domain baru:</strong> pakai perintah cadangan ini di Terminal:</p>
+          <div class="perintah-box kecil">
+            <code id="perintah-cadangan" translate="no">curl -fsSL https://raw.githubusercontent.com/KINJAZx/sebelahan/main/web/install-safari.sh | bash</code>
+            <button type="button" class="tombol kecil" data-salin="perintah-cadangan">Salin cadangan</button>
+          </div>
+        </details>
+        <p class="aksi"><a class="tombol garis kecil" href="/download/sebelahan-safari.zip" download>Unduh manual (.zip)</a></p>
+      </div>
     </section>
 
     <section class="ekstensi-kartu" id="pasang-chrome">
@@ -38,12 +45,22 @@
         <h2>Chrome, Edge, atau Brave</h2>
         <p>Satu paket ekstensi untuk semua browser berbasis Chromium—cukup 20 detik sekali saja.</p>
       </div>
-      <p class="aksi"><a class="tombol kecil" href="/download/sebelahan-extension.zip" download>Unduh ekstensi (.zip)</a></p>
+      <div class="ekstensi-unduh">
+        <a class="tombol kecil" href="/download/sebelahan-extension.zip" download>Unduh ekstensi (.zip)</a>
+        <span>Kompatibel Chrome, Edge, Brave, Arc, Opera</span>
+      </div>
       <ol class="ekstensi-langkah">
         <li>Unduh lalu ekstrak berkas <code>sebelahan-extension.zip</code>.</li>
         <li>Buka <code>chrome://extensions</code> (atau <code>edge://extensions</code>), lalu nyalakan <strong>Developer mode</strong> di pojok kanan atas.</li>
         <li>Klik <strong>Load unpacked</strong> lalu pilih folder hasil ekstrak. Selesai!</li>
       </ol>
+      <div class="ekstensi-bawah">
+        <details class="ekstensi-catatan">
+          <summary>Cara memasang ulang atau memperbarui ekstensi</summary>
+          <p>Unduh paket <code>.zip</code> terbaru, timpa folder hasil ekstrak lama, lalu tekan ikon muat ulang di kartu <strong>{{merek}}</strong> pada halaman <code>chrome://extensions</code>.</p>
+        </details>
+        <p class="aksi"><a class="tombol garis kecil" href="/start">Mulai pilih tontonan</a></p>
+      </div>
     </section>
   </div>
 
