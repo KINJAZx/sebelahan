@@ -35,7 +35,7 @@ export class Panel extends EventTarget {
 
   build() {
     this.title = el('p', { className: 'nb-title', asli: true }); this.state = el('p', { className: 'nb-state', textContent: 'Menyambungkan' });
-    this.copyBtn = el('button', { type: 'button', className: 'nb-copy', onclick: () => this.copyInvite() }, icon('link'), el('span', { textContent: 'Salin link' })); this.copyBtn.title = 'Salin link undangan'; this.copyBtn.setAttribute('aria-label', 'Salin link');
+    this.copyBtn = el('button', { type: 'button', className: 'nb-copy', onclick: () => this.copyInvite() }, icon('link')); this.copyBtn.title = 'Salin link undangan'; this.copyBtn.setAttribute('aria-label', 'Salin link undangan');
     this.inviteBtn = el('button', { type: 'button', className: 'nb-ajak', title: 'Undang teman', hidden: !this.teman, onclick: () => this.openFriends() }, icon('ajak')); this.inviteBtn.setAttribute('aria-label', 'Undang teman');
     this.tutupBtn = el('button', { type: 'button', className: 'nb-tutup', title: 'Tutup panel', hidden: !this.tutup, onclick: () => this.tutup() }, icon('close')); this.tutupBtn.setAttribute('aria-label', 'Tutup panel');
     this.seats = el('ul', { className: 'nb-seats' }); this.seats.setAttribute('aria-label', 'Orang di party ini');
@@ -317,7 +317,7 @@ export class Panel extends EventTarget {
       if (ok) this.flash('Tersalin'); else this.tell(this.invite, 20_000);
     }
   }
-  flash(text) { const s = this.copyBtn.querySelector('span'); s.textContent = text; if (!s.offsetWidth) this.tell('Link undangan tersalin.'); clearTimeout(this.flashT); this.flashT = setTimeout(() => { s.textContent = 'Salin link'; }, 2000); }
+  flash() { this.copyBtn.replaceChildren(icon('check')); this.tell('Link undangan tersalin.'); clearTimeout(this.flashT); this.flashT = setTimeout(() => { this.copyBtn.replaceChildren(icon('link')); }, 2000); }
   tell(text, ms = 5000) { this.note.textContent = text; this.note.hidden = false; clearTimeout(this.noteT); this.noteT = setTimeout(() => { this.note.hidden = true; }, ms); }
   showCover(head, text, action, fn) {
     this.cover.replaceChildren(el('h2', { textContent: head }), el('p', { textContent: text }), ...(action ? [el('button', { type: 'button', className: 'nb-go', textContent: action, onclick: fn })] : []));

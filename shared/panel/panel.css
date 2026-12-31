@@ -16,7 +16,7 @@
 .nb-title { font: 800 18px/1.2 "Mona Sans", sans-serif; font-stretch: 108%; letter-spacing: -.012em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .nb-state { display: flex; align-items: center; gap: 7px; margin-top: 2px !important; font-size: 13px; color: var(--pucat); }
 .nb-state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--pucat); flex: none; } .nb[data-status="online"] .nb-state::before { background: #7BD88F; } .nb[data-status="retry"] .nb-state { color: var(--petromaks); } .nb[data-status="retry"] .nb-state::before { background: var(--petromaks); }
-.nb .nb-copy { display: flex; align-items: center; gap: 6px; flex: none; min-height: 42px; padding: 0 13px; border-radius: 10px; background: var(--petromaks); color: var(--tinta); font-weight: 700; } .nb .nb-copy:hover { background: #C6E0FF; }
+.nb .nb-copy { width: 42px; height: 42px; padding: 0; display: grid; place-items: center; flex: none; border-radius: 10px; background: var(--petromaks); color: var(--tinta); } .nb .nb-copy:hover { background: #C6E0FF; }
 
 /* Sampai empat orang: satu baris pas. Lima sampai delapan: dua baris pas. Lebih dari itu, atau panel pendek: digeser ke samping. */
 .nb .nb-seats { list-style: none; flex: none; display: grid; grid-template-columns: repeat(var(--kolom, 4), minmax(0, 1fr)); gap: 10px 8px; padding: 4px 16px 14px; overflow: auto hidden; scrollbar-width: thin; scrollbar-color: #6B2B3C transparent; }
@@ -83,8 +83,6 @@
 .nb .nb-go { min-height: 50px; margin-top: 8px; padding: 0 22px; border-radius: 10px; background: var(--kursi); color: var(--tinta); font-weight: 700; }
 /* Panel lebar, misalnya di tablet: petaknya tidak ikut membesar */
 @container panel (min-width: 460px) { .nb .nb-seats[data-susun="satu"], .nb .nb-seats[data-susun="dua"] { grid-template-columns: repeat(var(--kolom, 4), minmax(0, 128px)); } }
-/* Panel sempit, misalnya jendela melayang yang dikecilkan: tombol link tinggal ikonnya */
-@container panel (max-width: 330px) { .nb .nb-copy { width: 42px; padding: 0; justify-content: center; } .nb-copy span { display: none; } }
 /* Panel pendek, misalnya di HP: satu baris saja supaya obrolan tetap terlihat */
 @container panel (max-height: 720px) { .nb .nb-seats:not([data-susun="satu"]) { grid-template-columns: none; grid-template-rows: auto; grid-auto-flow: column; grid-auto-columns: 22%; } }
 @container panel (max-height: 520px) { .nb .nb-seats { grid-template-columns: none; grid-template-rows: auto; grid-auto-flow: column; grid-auto-columns: 92px; } }
