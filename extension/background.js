@@ -1,8 +1,9 @@
 // Service Worker / Background Ekstensi Sebelahan (MV3 — kompatibel Chrome, Edge, Brave, dan Safari).
-import { DEFAULT_SERVER, ext, isBrowserApi, storageGet, storageRemove, storageSet, tabsCreate, tabsSend } from './lib/api.js';
+import { DEFAULT_SERVER, ext, isBrowserApi, storageGet, storageRemove, storageSet, tabsCreate, tabsQuery, tabsSend } from './lib/api.js';
 
 const TAB_TTL = 6 * 3600 * 1000;
 const tabKey = (id) => `tab_${id}`;
+const authKey = (server) => `auth_${server}`;
 const isServerOrigin = (u) => {
   try {
     const x = new URL(u);
@@ -13,6 +14,18 @@ const isServerOrigin = (u) => {
 async function getServer() {
   const { server } = await storageGet(['server']);
   return isServerOrigin(server) ? server : DEFAULT_SERVER;
+}
+
+async function getAuth(server) {
+  const k = authKey(server);
+  const data = await storageGet([k]);
+  return data[k] || null;
+}
+
+async function saveAuth(server, auth) {
+  const k = authKey(server);
+  if (!auth?.token) return storageRemove([k]);
+  await storageSet({ [k]: { token: auth.token, userId: auth.user?.id || auth.userId || '', updatedAt: Date.now() } });
 }
 
 async function getTabState(tabId) {
@@ -32,18 +45,57 @@ async function setTabState(tabId, state) {
   await storageSet({ [k]: { ...state, updatedAt: Date.now() } });
 }
 
-async function api(server, path, opts = {}) {
-  const res = await fetch(`${server}${path}`, {
-    credentials: 'include',
-    ...opts,
-    headers: { 'x-sebelahan-ext': '1', ...(opts.body ? { 'content-type': 'application/json' } : {}), ...(opts.headers || {}) },
-  });
+async function rawApi(server, path, opts = {}, token = null) {
+  const headers = {
+    'x-sebelahan-ext': '1',
+    ...(opts.body ? { 'content-type': 'application/json' } : {}),
+    ...(token ? { authorization: `Bearer ${token}` } : {}),
+    ...(opts.headers || {}),
+  };
+  const res = await fetch(`${server}${path}`, { credentials: 'include', ...opts, headers });
   let body = {};
   try { body = await res.json(); } catch { /* abaikan */ }
   return { ok: res.ok, status: res.status, body };
 }
 
+/** Di Safari, ITP menahan cookie lintas-situs dari background.js; tarik token sesi dari tab sebelahan.com yang sedang terbuka. */
+async function syncFromOpenTab(server) {
+  const patterns = server === DEFAULT_SERVER || server === 'https://www.sebelahan.com'
+    ? ['https://sebelahan.com/*', 'https://www.sebelahan.com/*']
+    : [`${server}/*`];
+  const tabs = await tabsQuery({ url: patterns });
+  for (const t of tabs) {
+    if (t.id == null) continue;
+    const res = await tabsSend(t.id, { type: 'REQUEST_SITE_AUTH' });
+    if (res?.token && res?.user) {
+      await saveAuth(server, { token: res.token, user: res.user });
+      return res.token;
+    }
+  }
+  return null;
+}
+
+async function api(server, path, opts = {}) {
+  const stored = await getAuth(server);
+  let r = await rawApi(server, path, opts, stored?.token || null);
+  const needsSync = r.status === 401 || (path === '/api/ext/me' && r.ok && !r.body?.user);
+  if (needsSync) {
+    if (stored?.token) await saveAuth(server, null);
+    const freshToken = await syncFromOpenTab(server);
+    if (freshToken) r = await rawApi(server, path, opts, freshToken);
+  }
+  return r;
+}
+
 const waitingLogin = new Set();
+
+function notifyWaiting(user) {
+  if (!user || !waitingLogin.size) return;
+  for (const targetId of [...waitingLogin]) {
+    waitingLogin.delete(targetId);
+    tabsSend(targetId, { type: 'AUTH_UPDATED', user });
+  }
+}
 
 ext.tabs?.onRemoved?.addListener((tabId) => {
   waitingLogin.delete(tabId);
@@ -54,17 +106,15 @@ ext.tabs?.onUpdated?.addListener(async (tabId, changeInfo, tab) => {
   if (changeInfo.status !== 'complete' || !waitingLogin.size || !tab?.url) return;
   const server = await getServer();
   if (!tab.url.startsWith(server)) return;
+  const synced = await tabsSend(tabId, { type: 'REQUEST_SITE_AUTH' });
+  if (synced?.user) return notifyWaiting(synced.user);
   const me = await api(server, '/api/ext/me').catch(() => null);
-  if (!me?.ok || !me.body?.user) return;
-  for (const targetId of [...waitingLogin]) {
-    waitingLogin.delete(targetId);
-    tabsSend(targetId, { type: 'AUTH_UPDATED', user: me.body.user });
-  }
+  if (me?.ok && me.body?.user) notifyWaiting(me.body.user);
 });
 
 async function handleMessage(msg, sender) {
   const tabId = msg.tabId ?? sender?.tab?.id ?? null;
-  const server = msg.server && isServerOrigin(msg.server) ? msg.server : await getServer();
+  const server = msg.server && isServerOrigin(msg.server) ? new URL(msg.server).origin : await getServer();
 
   switch (msg?.type) {
     case 'PING':
@@ -73,6 +123,23 @@ async function handleMessage(msg, sender) {
     case 'SET_SERVER':
       if (isServerOrigin(msg.server)) await storageSet({ server: new URL(msg.server).origin });
       return { ok: true, server: await getServer() };
+
+    case 'CHECK_EXT_AUTH': {
+      const a = await getAuth(server);
+      return { ok: true, valid: Boolean(a?.token && a.userId && a.userId === msg.userId) };
+    }
+
+    case 'SAVE_EXT_AUTH': {
+      const old = await getAuth(server);
+      if (!msg.user || !msg.token) {
+        if (old?.token) rawApi(server, '/api/ext/logout', { method: 'POST' }, old.token).catch(() => {});
+        await saveAuth(server, null);
+        return { ok: true };
+      }
+      await saveAuth(server, { token: msg.token, user: msg.user });
+      notifyWaiting(msg.user);
+      return { ok: true };
+    }
 
     case 'GET_ME': {
       const r = await api(server, '/api/ext/me');

@@ -190,4 +190,19 @@ test('autentikasi ekstensi Chrome & Safari memakai tiket sekali pakai', async ()
     assert.equal((await err).code, 'auth');
     ws2.close();
   }
+  // Alur token Bearer khusus Safari ITP (tanpa cookie lintas-situs): cetak token same-origin, pakai di ekstensi, lalu cabut.
+  const cross = await fetch(`http://${base}/api/ext/session`, { method: 'POST', headers: { cookie: a.cookie, origin: 'https://evil.example' } });
+  assert.equal(cross.status, 403);
+  const ses = await fetch(`http://${base}/api/ext/session`, { method: 'POST', headers: { cookie: a.cookie, origin: `http://${base}` } });
+  assert.equal(ses.status, 200);
+  const { token, user } = await ses.json();
+  assert.equal(user.name, 'Ekstensi'); assert.match(token, /^[\w-]{43}$/);
+  const safariOrigin = 'safari-web-extension://99999999-abcd-ef00-1234-567890abcdef';
+  const meBearer = await fetch(`http://${base}/api/ext/me`, { headers: { origin: safariOrigin, 'x-sebelahan-ext': '1', authorization: `Bearer ${token}` } });
+  assert.equal(meBearer.status, 200); assert.equal((await meBearer.json()).user.name, 'Ekstensi');
+  const tBearer = await fetch(`http://${base}/api/ext/ticket`, { method: 'POST', headers: { origin: safariOrigin, 'x-sebelahan-ext': '1', authorization: `Bearer ${token}` } });
+  assert.equal(tBearer.status, 200); assert.match((await tBearer.json()).ticket, /^[\w-]{43}$/);
+  await fetch(`http://${base}/api/ext/logout`, { method: 'POST', headers: { origin: safariOrigin, 'x-sebelahan-ext': '1', authorization: `Bearer ${token}` } });
+  const afterLogout = await fetch(`http://${base}/api/ext/me`, { headers: { origin: safariOrigin, 'x-sebelahan-ext': '1', authorization: `Bearer ${token}` } });
+  assert.equal((await afterLogout.json()).user, null);
 });

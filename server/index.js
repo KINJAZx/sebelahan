@@ -84,7 +84,9 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
   };
   const ipOf = (req) => (env.TRUST_PROXY && (String(req.headers['cf-connecting-ip'] || '').trim() || (req.headers['x-forwarded-for'] || '').split(',').at(-1).trim())) || req.socket.remoteAddress || '';
   const cookieOf = (req) => (new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]+)`).exec(req.headers.cookie || '') || [])[1];
+  const bearerOf = (req) => (/^Bearer\s+([\w-]{43})$/.exec(req.headers.authorization || '') || [])[1];
   const userOf = (req) => accounts.session(cookieOf(req));
+  const extUserOf = async (req) => (await userOf(req)) || accounts.session(bearerOf(req));
   const setCookie = (res, token) => res.setHeader('set-cookie', `${COOKIE}=${token || ''}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${token ? 30 * 86400 : 0}${secure ? '; Secure' : ''}`);
   const kickUser = (uid) => pos.kirim([['x', uid]]);
 
@@ -106,7 +108,7 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
     if (!isExtOrigin(o)) return false;
     res.setHeader('access-control-allow-origin', o);
     res.setHeader('access-control-allow-credentials', 'true');
-    res.setHeader('access-control-allow-headers', 'content-type, x-sebelahan-ext');
+    res.setHeader('access-control-allow-headers', 'content-type, x-sebelahan-ext, authorization');
     res.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
     res.setHeader('vary', 'origin');
     return true;
@@ -117,10 +119,25 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
   };
 
   async function post(req, res, p) {
+    if (p === '/api/ext/session') {
+      // Hanya dipanggil same-origin dari skrip konten di sebelahan.com agar Safari (ITP/SameSite) tetap mengenali login pengguna.
+      let same = false; try { same = new URL(req.headers.origin).host === req.headers.host; } catch { /* tolak */ }
+      if (!same) return json(res, 403, { error: 'origin' });
+      const user = await userOf(req);
+      if (!user) return json(res, 200, { user: null, token: null });
+      return json(res, 200, { user, token: await accounts.openSession(user.id) });
+    }
+    if (p === '/api/ext/logout') {
+      corsExt(req, res);
+      if (!postExtOk(req)) return json(res, 403, { error: 'origin' });
+      const b = bearerOf(req);
+      if (b) await accounts.closeSession(b);
+      return json(res, 200, { ok: true });
+    }
     if (p === '/api/ext/ticket' || p === '/api/ext/party') {
       corsExt(req, res);
       if (!postExtOk(req)) return json(res, 403, { error: 'origin' });
-      const user = await userOf(req);
+      const user = await extUserOf(req);
       if (!user) throw new AccountError(null, `Masuk ke ${MEREK} dulu.`, 401);
       if (p === '/api/ext/ticket') {
         if (!allow(`tiket:${user.id}`, 30, 1)) throw new AccountError(null, 'Terlalu banyak permintaan sambungan. Tunggu sebentar.', 429);
@@ -246,7 +263,7 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
       if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method' });
       if (p === '/api/ext/me') {
         corsExt(req, res);
-        return json(res, 200, { user: await userOf(req) });
+        return json(res, 200, { user: await extUserOf(req) });
       }
       if (p === '/api/saya') return json(res, 200, { user: await userOf(req) });
       if (p === '/api/kabar' || p === '/api/teman') {

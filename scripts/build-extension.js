@@ -99,6 +99,12 @@ if (!existsSync(path.join(iconSrc, 'icon-128.png'))) {
 }
 cpSync(iconSrc, path.join(OUT, 'icons'), { recursive: true });
 
+// Salin logo SVG resmi semua layanan streaming untuk popup ekstensi
+mkdirSync(path.join(OUT, 'logos'), { recursive: true });
+for (const id of ['youtube', 'netflix', 'disney', 'hotstar', 'hbomax', 'prime', 'vidio', 'viu']) {
+  copyFileSync(path.join(ROOT, 'shared', 'logo', `${id}.svg`), path.join(OUT, 'logos', `${id}.svg`));
+}
+
 // Buat paket produksi (tanpa localhost/127.0.0.1) untuk Chrome Web Store, Safari, & unduhan di situs
 rmSync(STORE_TMP, { recursive: true, force: true });
 cpSync(OUT, STORE_TMP, { recursive: true });

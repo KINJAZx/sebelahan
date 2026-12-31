@@ -71,3 +71,14 @@ export function tabsSend(tabId, msg) {
     } catch { resolve(null); }
   });
 }
+
+export function tabsQuery(queryInfo) {
+  if (isBrowserApi) {
+    return ext.tabs.query(queryInfo).then((tabs) => tabs || []).catch(() => []);
+  }
+  return new Promise((resolve) => {
+    try {
+      ext.tabs.query(queryInfo, (tabs) => resolve(tabs || []));
+    } catch { resolve([]); }
+  });
+}

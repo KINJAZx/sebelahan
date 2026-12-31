@@ -84,12 +84,17 @@ export const netflixAdapter = {
         const playBtn = findPlayButton(box, ['[data-uia="play-button"]', 'a[href*="/watch/"]', 'button[aria-label*="Putar" i]', 'button[aria-label*="Play" i]']);
         const insertAfter = addBtn || playBtn;
         if (!insertAfter) continue;
+        // Naik ke anak langsung dari baris kontrol (box) supaya tombol tidak menumpuk vertikal di dalam wrapper tombol (+).
+        let slot = insertAfter;
+        while (slot && slot.parentElement && slot.parentElement !== box) slot = slot.parentElement;
+        const container = slot && slot.parentElement === box ? box : (insertAfter.parentElement || box);
+        const anchorNode = container === box ? slot : insertAfter;
         const compact = !!box.closest('.mini-modal, .previewModal--player_container, .previewModal--info') && !box.closest('.detail-modal');
         const videoUrl = extractWatchUrl(box);
         const title = extractTitle(box);
         out.push({
-          container: insertAfter.parentElement || box,
-          insertAfter,
+          container,
+          insertAfter: anchorNode,
           videoUrl,
           title,
           compact,

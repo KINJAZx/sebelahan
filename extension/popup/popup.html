@@ -5,28 +5,41 @@
   <title>Sebelahan</title>
   <style>
     * { box-sizing: border-box; }
-    body { margin: 0; width: 320px; background: #3D0717; color: #FFF1F4; font: 500 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 16px; }
-    .top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
-    .brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; font-size: 18px; color: #FFB1C8; }
-    .brand img { border-radius: 6px; }
-    .user { font-size: 13px; color: #E9C3CF; margin: 0 0 14px; }
-    .grid { list-style: none; padding: 0; margin: 0 0 14px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-    .grid button { height: 42px; border: 0; border-radius: 10px; background: #fff; color: #1E0610; font-weight: 700; font-size: 13px; cursor: pointer; padding: 0 10px; }
-    .grid button:hover { background: #FFF1F4; }
-    .btn { width: 100%; height: 42px; border: 0; border-radius: 10px; background: #FF5C2E; color: #1E0610; font-weight: 700; font-size: 14px; cursor: pointer; margin-bottom: 8px; }
-    .btn.alt { background: #5A1628; color: #FFF1F4; }
-    .hint { font-size: 12.5px; color: #D8B0BC; margin: 0; }
+    html, body { margin: 0; padding: 0; width: 320px; background: #3D0717; color: #FFF1F4; font: 500 13.5px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    body { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+    .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; font-size: 16.5px; letter-spacing: -0.02em; color: #FFB1C8; }
+    .brand img { border-radius: 6px; display: block; }
+    .pill { display: inline-flex; align-items: center; gap: 6px; max-width: 155px; padding: 4px 10px; border-radius: 999px; background: #5A1628; color: #FFF1F4; font-size: 12px; font-weight: 600; border: 0; cursor: default; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pill .dot { width: 7px; height: 7px; border-radius: 99px; background: #34D399; flex: none; }
+    .pill.masuk { background: #FF5C2E; color: #1E0610; font-weight: 700; cursor: pointer; }
+    .pill.masuk:hover { background: #FF744C; }
+    .grid { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .grid li { min-width: 0; }
+    .grid button { width: 100%; height: 54px; border: 1.5px solid transparent; border-radius: 12px; background: #FFFFFF; display: grid; place-items: center; padding: 8px 12px; cursor: pointer; transition: transform 120ms ease, border-color 140ms ease, box-shadow 140ms ease; }
+    .grid button:hover { border-color: #FF5C2E; transform: translateY(-1px); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28); }
+    .grid button:active { transform: scale(0.97); }
+    .grid .logo { max-width: 100%; max-height: 30px; width: auto; height: auto; object-fit: contain; display: block; pointer-events: none; }
+    .aksi { display: flex; gap: 8px; }
+    .aksi[hidden] { display: none; }
+    .btn { flex: 1; height: 36px; border: 0; border-radius: 10px; background: #5A1628; color: #FFF1F4; font-weight: 650; font-size: 12.5px; cursor: pointer; }
+    .btn:hover { background: #6E2036; }
+    .btn.utama { background: #FF5C2E; color: #1E0610; font-weight: 700; }
+    .btn.utama:hover { background: #FF744C; }
+    .hint { font-size: 11.5px; line-height: 1.4; color: #E2BCC8; margin: 0; text-align: center; }
   </style>
 </head>
 <body>
-  <div class="top">
+  <header class="top">
     <div class="brand"><img src="../icons/icon-48.png" alt="" width="24" height="24">Sebelahan</div>
-  </div>
-  <p class="user" id="user">Memeriksa akun…</p>
-  <button type="button" class="btn" id="login" hidden>Masuk ke Sebelahan</button>
+    <button type="button" class="pill" id="akun">Memeriksa…</button>
+  </header>
   <ul class="grid" id="grid"></ul>
-  <button type="button" class="btn alt" id="friends" hidden>Daftar Teman</button>
-  <p class="hint">Pilih layanan di atas, lalu klik tombol <strong>Create Party</strong> di samping tombol <strong>+</strong> pada film yang mau ditonton.</p>
+  <div class="aksi" id="aksi" hidden>
+    <button type="button" class="btn" id="friends">Daftar Teman</button>
+    <button type="button" class="btn" id="web">Buka Web</button>
+  </div>
+  <p class="hint">Klik logo untuk buka layanan, lalu tekan <strong>Create Party</strong> di film pilihanmu.</p>
   <script src="popup.js"></script>
 </body>
 </html>
