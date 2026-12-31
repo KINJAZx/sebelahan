@@ -20,10 +20,10 @@ export class Panel extends EventTarget {
    * @param tutup  bila diisi, panel punya tombol untuk menutupnya
    * @param teman  false di panel contoh: tanpa menu orang dan undangan teman
    */
-  constructor({ root, server, openLogin, teman = true, tutup = null, getTicket = null }) {
+  constructor({ root, server, openLogin, teman = true, tutup = null, getTicket = null, requireFilm = false }) {
     super();
-    Object.assign(this, { root, server, openLogin, teman, tutup, getTicket }); this.hub = new Map(); this.friends = null;
-    this.members = new Map(); this.tiles = new Map(); this.me = null; this.room = null; this.locked = false; this.typers = new Map(); this.unread = 0;
+    Object.assign(this, { root, server, openLogin, teman, tutup, getTicket, requireFilm }); this.hub = new Map(); this.friends = null;
+    this.members = new Map(); this.tiles = new Map(); this.me = null; this.room = null; this.locked = false; this.typers = new Map(); this.unread = 0; this.hasFilm = !requireFilm;
     this.build();
   }
   emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
@@ -64,6 +64,8 @@ export class Panel extends EventTarget {
     this.root.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (!this.sheet.hidden) this.closeSheet(); else if (!this.emo.hidden) { this.toggleEmo(false); this.emoBtn.focus(); } });
     // Pintasan huruf di halaman induk tidak boleh ikut jalan saat mengetik.
     for (const t of ['keydown', 'keyup', 'keypress']) this.root.addEventListener(t, (e) => e.stopPropagation());
+    // Setiap klik di panel ikut membuka izin putar suara teman bila browser sebelumnya menahannya.
+    this.root.addEventListener('pointerdown', () => { if (!this.sound.hidden) this.playAll(); });
     this.paintTools();
   }
 
@@ -75,6 +77,9 @@ export class Panel extends EventTarget {
     this.mesh = new Mesh({ send: (m) => this.send(m), iceServers });
     this.mesh.addEventListener('local', () => { this.send({ t: 'media', cam: this.mesh.cam, mic: this.mesh.mic }); this.paintTools(); this.paintTile(this.me); });
     this.mesh.addEventListener('stream', ({ detail }) => this.attachStream(detail.id, detail.stream));
+    this.mesh.addEventListener('peer', ({ detail }) => {
+      if (detail.state === 'failed') this.tell('Sambungan suara/kamera terhambat jaringan antarperangkat. Mencoba menyambung ulang…', 6000);
+    });
     this.conn.on('status', (s) => this.paintState(s)).on('message', (m) => this.receive(m)).on('clock', (o) => this.emit('clock', o));
     this.conn.start(entry);
   }
@@ -141,7 +146,13 @@ export class Panel extends EventTarget {
   leave() { this.finish('leave'); this.showCover('Kamu keluar dari party', 'Partynya masih berjalan selama ada yang menonton.', 'Kembali ke party', () => this.emit('retry')); }
 
   // --- Tampilan ---
-  setVideo(v) { this.title.textContent = v.title || `${v.videoId ? 'Video' : 'Party'} ${serviceById(v.service)?.name || ''}`.trim(); }
+  setVideo(v) {
+    this.video = v;
+    this.hasFilm = !this.requireFilm || Boolean(v?.videoId);
+    this.title.textContent = v.title || `${v.videoId ? 'Video' : 'Party'} ${serviceById(v.service)?.name || ''}`.trim();
+    this.copyBtn.classList.toggle('is-wait', !this.hasFilm);
+    this.inviteBtn.classList.toggle('is-wait', !this.hasFilm);
+  }
   paintState(s) {
     this.status = s; this.root.dataset.status = s;
     this.state.textContent = { connecting: 'Menyambungkan', retry: 'Koneksi putus. Menyambung ulang', online: 'Tersambung', ended: 'Berakhir' }[s] || '';
@@ -161,6 +172,11 @@ export class Panel extends EventTarget {
     let t = this.tiles.get(id);
     if (!t) {
       const video = el('video', { autoplay: true, playsInline: true, muted: true, hidden: true });
+      // Tampilkan video hanya setelah bingkai asli masuk (videoWidth > 0) supaya avatar tidak berubah jadi kotak hitam saat WebRTC menyambung.
+      const onFrame = () => this.paintTile(id);
+      video.addEventListener('loadeddata', onFrame);
+      video.addEventListener('playing', onFrame);
+      video.addEventListener('resize', onFrame);
       // Audio terpisah dari <video hidden> supaya Safari WebKit tetap memutar suara teman meski kameranya mati.
       const audio = el('audio', { autoplay: true, playsInline: true });
       const art = el('div', { className: 'nb-art' }), name = el('span', { className: 'nb-name', asli: true }), flag = el('span', { className: 'nb-flag' }), mic = el('span', { className: 'nb-mic' });
@@ -184,7 +200,8 @@ export class Panel extends EventTarget {
       t.li.classList.add('is-me');
       this.watchVoice(id, mic ? this.mesh.local : null);
     }
-    t.video.hidden = !cam || !t.video.srcObject?.getVideoTracks().length;
+    const hasFrames = !!t.video.srcObject?.getVideoTracks().length && (t.video.videoWidth > 0 || t.video.readyState >= 2);
+    t.video.hidden = !cam || !hasFrames;
     this.susun();
   }
   /** Lebar petak mengikuti jumlah orang, supaya tidak ada yang terpotong. */
@@ -349,7 +366,10 @@ export class Panel extends EventTarget {
     if (rel === 'blocked') return this.openSheet(id, [seat(m.seat), nama], el('p', { textContent: 'Kamu memblokir orang ini. Blokirnya bisa dibuka di halaman Teman.' }));
     this.openSheet(id, [seat(m.seat), nama], { none: () => tombol('Tambah teman', 'nb-go', () => aksi('minta')), incoming: () => tombol('Terima permintaan teman', 'nb-go', () => aksi('minta')), sent: () => tombol('Permintaan terkirim', 'nb-go'), friend: () => tombol('Teman', 'nb-go') }[rel](), tombol('Blokir', 'nb-polos', () => this.openPerson(id, true)));
   }
-  openFriends() { this.invited = new Set(); this.friends = null; this.openSheet('teman', el('h2', { textContent: 'Undang teman' }), this.friendBox = el('div', { className: 'nb-teman' })); this.paintFriends(); this.send({ t: 'daftar-teman' }); }
+  openFriends() {
+    if (this.requireFilm && !this.hasFilm) return this.tell('Putar filmnya dulu sebelum mengundang teman.');
+    this.invited = new Set(); this.friends = null; this.openSheet('teman', el('h2', { textContent: 'Undang teman' }), this.friendBox = el('div', { className: 'nb-teman' })); this.paintFriends(); this.send({ t: 'daftar-teman' });
+  }
   paintFriends() {
     if (this.sheetKind !== 'teman') return;
     const list = this.friends, fokus = this.friendBox.contains(this.root.ownerDocument.activeElement) && this.root.ownerDocument.activeElement.dataset.id;
@@ -380,6 +400,7 @@ export class Panel extends EventTarget {
     this.emit('react', { kode, name: this.members.get(id)?.name });
   }
   async copyInvite() {
+    if (this.requireFilm && !this.hasFilm) return this.tell('Putar filmnya dulu sebelum membagikan link party.');
     const d = this.root.ownerDocument; // papan klip hanya melayani jendela yang sedang dipakai
     try { await d.defaultView.navigator.clipboard.writeText(this.invite); this.flash('Tersalin'); } catch {
       // Izin papan klip bisa ditolak; salin lewat pilihan teks.

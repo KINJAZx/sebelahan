@@ -37,19 +37,20 @@ function mountPanel(id) {
     root,
     server,
     getTicket,
+    requireFilm: true,
     openLogin: () => sendMsg({ type: 'OPEN_LOGIN', server }),
     tutup: () => postHost({ action: 'hide' }),
   });
   panel
     .on('joined', (d) => {
       if (d.video?.service) provEl.textContent = serviceById(d.video.service)?.name || d.video.service;
-      postHost({ action: 'joined', ...d, mayControl: panel.mayControl, serverOffset: panel.conn.clock.offset });
+      postHost({ action: 'joined', ...d, isHost: panel.isHost, mayControl: panel.mayControl, serverOffset: panel.conn.clock.offset });
     })
     .on('clock', (offset) => postHost({ action: 'clock', offset }))
     .on('playback', (d) => postHost({ action: 'playback', ...d }))
     .on('video', (d) => postHost({ action: 'video', ...d }))
-    .on('lock', () => postHost({ action: 'perm', mayControl: panel.mayControl }))
-    .on('host', () => postHost({ action: 'perm', mayControl: panel.mayControl }))
+    .on('lock', () => postHost({ action: 'perm', isHost: panel.isHost, mayControl: panel.mayControl }))
+    .on('host', () => postHost({ action: 'perm', isHost: panel.isHost, mayControl: panel.mayControl }))
     .on('chat', () => postHost({ action: 'chat' }))
     .on('ended', (reason) => {
       postHost({ action: 'ended', reason });
@@ -65,6 +66,7 @@ function showAuthNeeded() {
     root,
     server,
     getTicket,
+    requireFilm: true,
     openLogin: () => sendMsg({ type: 'OPEN_LOGIN', server }),
     tutup: () => postHost({ action: 'hide' }),
   });

@@ -17,6 +17,7 @@
 .nb-state { display: flex; align-items: center; gap: 7px; margin-top: 3px !important; font-size: 12.5px; font-weight: 500; color: var(--pucat); }
 .nb-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--pucat); flex: none; } .nb[data-status="online"] .nb-state::before { background: #7BD88F; box-shadow: 0 0 0 3px rgb(123 216 143 / .2); } .nb[data-status="retry"] .nb-state { color: var(--petromaks); } .nb[data-status="retry"] .nb-state::before { background: var(--petromaks); }
 .nb .nb-copy { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; flex: none; border-radius: 10px; background: var(--petromaks); color: var(--tinta); } .nb .nb-copy:hover { background: #C6E0FF; }
+.nb .nb-copy.is-wait, .nb .nb-ajak.is-wait { opacity: .45; }
 
 /* Sampai empat orang: satu baris pas. Lima sampai delapan: dua baris pas. Lebih dari itu, atau panel pendek: digeser ke samping. */
 .nb .nb-seats { list-style: none; flex: none; display: grid; grid-template-columns: repeat(var(--kolom, 4), minmax(0, 1fr)); gap: 10px 8px; padding: 10px 14px 12px; overflow: auto hidden; scrollbar-width: thin; scrollbar-color: #6B2B3C transparent; }

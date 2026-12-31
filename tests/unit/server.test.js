@@ -209,4 +209,20 @@ test('autentikasi ekstensi Chrome & Safari memakai tiket sekali pakai', async ()
   assert.equal(sh.status, 200); assert.match(sh.headers.get('content-type'), /text\/plain/);
   const shBody = await sh.text();
   assert.ok(shBody.startsWith('#!/usr/bin/env bash') && shBody.includes('sebelahan-safari.zip'));
+  // Party dari ekstensi wajib membawa URL film asli (tidak boleh dari beranda /browse).
+  for (const badBody of [{ service: 'netflix' }, { url: 'https://www.netflix.com/browse' }]) {
+    const r = await fetch(`http://${base}/api/ext/party`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: a.cookie, origin: safariOrigin, 'x-sebelahan-ext': '1' }, body: JSON.stringify(badBody) });
+    assert.equal(r.status, 400);
+  }
+  // Endpoint auto-update live untuk sidebar, popup, dan versi ekstensi.
+  const sb = await fetch(`http://${base}/ext-sidebar?service=netflix`);
+  assert.equal(sb.status, 200);
+  assert.match(sb.headers.get('content-security-policy'), /frame-ancestors [^;]*https:\/\/www\.netflix\.com/);
+  assert.match(sb.headers.get('permissions-policy'), /camera=\*.*microphone=\*/);
+  const pop = await fetch(`http://${base}/ext-popup`);
+  assert.equal(pop.status, 200);
+  assert.match(pop.headers.get('content-security-policy'), /frame-ancestors [^;]*safari-web-extension:\/\/\*/);
+  const ver = await fetch(`http://${base}/api/ext/version`);
+  assert.equal(ver.status, 200);
+  assert.equal((await ver.json()).version, '1.1.0');
 });

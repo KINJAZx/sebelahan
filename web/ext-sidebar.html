@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{merek}}</title>
+  <link rel="preload" href="/assets/fonts/mona-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/onest-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/fonts/fonts.css">
+  <link rel="stylesheet" href="/shared/panel/panel.css">
+  <link rel="stylesheet" href="/css/ext-sidebar.css">
+</head>
+<body>
+  <header class="sbl-nav">
+    <div class="sbl-brand" translate="no">
+      <img src="/assets/ikon.svg" alt="" width="22" height="22">
+      <span>{{merek}}</span>
+      <b id="sbl-provider"></b>
+    </div>
+    <button type="button" class="sbl-hide" id="sbl-hide" title="Sembunyikan sidebar" aria-label="Sembunyikan sidebar">×</button>
+  </header>
+  <div id="sbl-playbar" class="sbl-playbar" hidden>
+    <span id="sbl-playhint">Sinkron otomatis aktif</span>
+    <button type="button" id="sbl-unblock" hidden>Klik untuk sinkron</button>
+  </div>
+  <main id="panel"></main>
+  <script type="module" src="/js/ext-sidebar.js"></script>
+</body>
+</html>

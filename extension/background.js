@@ -168,7 +168,7 @@ async function handleMessage(msg, sender) {
         return { ok: false, status: 401, error: r.body.error || 'Masuk ke Sebelahan dulu.', server, loginUrl: `${server}/sign-in` };
       }
       if (!r.ok) return { ok: false, status: r.status, error: r.body.error || 'Gagal membuat party.', server };
-      const state = { mode: 'active', room: r.body.room, service: msg.service || r.body.video?.service, url: r.body.video?.url || msg.url || '', title: r.body.video?.title || msg.title || '', server, fresh: true };
+      const state = { mode: 'active', role: 'host', room: r.body.room, service: msg.service || r.body.video?.service, url: r.body.video?.url || msg.url || '', title: r.body.video?.title || msg.title || '', server, fresh: true };
       if (tabId != null) await setTabState(tabId, state);
       return { ok: true, room: r.body.room, video: r.body.video, server, state };
     }
@@ -184,7 +184,8 @@ async function handleMessage(msg, sender) {
       const targetServer = msg.server && isServerOrigin(msg.server) ? new URL(msg.server).origin : server;
       await storageSet({ server: targetServer });
       const tab = await tabsCreate({ url: msg.url, active: true });
-      await setTabState(tab.id, { mode: 'active', room: msg.room, service: msg.service, url: msg.url, title: msg.title || '', server: targetServer, fresh: false });
+      await setTabState(tab.id, { mode: 'active', role: 'guest', room: msg.room, service: msg.service, url: msg.url, title: msg.title || '', server: targetServer, fresh: false });
+      tabsSend(tab.id, { type: 'SYNC_TAB_STATE' });
       return { ok: true, tabId: tab.id };
     }
 

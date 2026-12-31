@@ -1,4 +1,5 @@
 import { MEREK } from '../shared/merek.js';
+import { resolveVideo } from '../shared/services.js';
 import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import http from 'node:http';
@@ -44,6 +45,12 @@ const G = 'https://translate.google.com https://translate.googleapis.com https:/
 };
 const longgarkan = (csp, izin) => csp.split('; ').map((d) => (izin[d.split(' ')[0]] ? `${d} ${izin[d.split(' ')[0]]}` : d)).join('; ');
 const CSP_TERJEMAH = longgarkan(CSP.replace("frame-ancestors 'none'", "frame-ancestors 'self'"), LONGGAR);
+const EXT_VERSION = '1.1.0';
+const EXT_PROVIDERS = [
+  'https://www.netflix.com', 'https://www.youtube.com', 'https://m.youtube.com', 'https://music.youtube.com',
+  'https://www.disneyplus.com', 'https://www.hotstar.com', 'https://www.apps.disneyplus.com', 'https://apps.disneyplus.com',
+  'https://play.hbomax.com', 'https://play.max.com', 'https://www.primevideo.com', 'https://www.vidio.com', 'https://www.viu.com',
+];
 // Jendela pilih akun Google hanya dibuka dari halaman-halaman ini.
 const PAKAI_GOOGLE = ['/sign-in', '/sign-up', '/account'], izinGoogle = (fb) => ({ 'script-src': 'https://apis.google.com', 'frame-src': `https://${fb.authDomain}`, 'connect-src': 'https://identitytoolkit.googleapis.com https://securetoken.googleapis.com' });
 const attr = (s) => s.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
@@ -54,8 +61,51 @@ export function iceServers(env = process.env, now = Date.now()) {
   if (env.TURN_URL && env.TURN_SECRET) {
     const username = `${Math.floor(now / 1000) + 6 * 3600}:nonton`;
     list.push({ urls: env.TURN_URL.split(','), username, credential: createHmac('sha1', env.TURN_SECRET).update(username).digest('base64') });
+  } else if (env.TURN_URL && env.TURN_USER && env.TURN_PASS) {
+    list.push({ urls: env.TURN_URL.split(','), username: env.TURN_USER, credential: env.TURN_PASS });
   }
   return list;
+}
+
+const turnCache = { key: '', at: 0, list: null };
+async function resolveIceServers(env = process.env, now = Date.now()) {
+  const base = iceServers(env, now);
+  const cfKey = env.CF_TURN_KEY_ID && env.CF_TURN_API_TOKEN ? `cf:${env.CF_TURN_KEY_ID}` : '';
+  const metKey = env.METERED_APP_NAME && env.METERED_API_KEY ? `met:${env.METERED_APP_NAME}` : '';
+  const cacheKey = `${cfKey}|${metKey}`;
+  if (!cfKey && !metKey) return base;
+  if (turnCache.key === cacheKey && turnCache.list && now - turnCache.at < 6 * 3600 * 1000) {
+    return [...base, ...turnCache.list];
+  }
+  const extra = [];
+  if (cfKey) {
+    try {
+      const r = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(env.CF_TURN_KEY_ID)}/credentials/generate-ice-servers`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${env.CF_TURN_API_TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ ttl: 86400 }),
+        signal: AbortSignal.timeout(4000),
+      });
+      if (r.ok) {
+        const d = await r.json();
+        if (Array.isArray(d.iceServers)) extra.push(...d.iceServers);
+        else if (d.iceServers) extra.push(d.iceServers);
+      }
+    } catch { /* fallback ke STUN/TURN lain */ }
+  }
+  if (metKey) {
+    try {
+      const r = await fetch(`https://${encodeURIComponent(env.METERED_APP_NAME)}.metered.live/api/v1/turn/credentials?apiKey=${encodeURIComponent(env.METERED_API_KEY)}`, {
+        signal: AbortSignal.timeout(4000),
+      });
+      if (r.ok) {
+        const d = await r.json();
+        if (Array.isArray(d)) extra.push(...d);
+      }
+    } catch { /* fallback ke STUN/TURN lain */ }
+  }
+  if (extra.length) { turnCache.key = cacheKey; turnCache.at = now; turnCache.list = extra; }
+  return [...base, ...extra];
 }
 
 class Bucket {
@@ -145,7 +195,9 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
       }
       const body = await readBody(req);
       if (!allow(`party:${user.id}`, 10, 1 / 20)) throw new AccountError(null, 'Kamu baru saja memulai banyak party. Tunggu sebentar, lalu coba lagi.', 429);
-      try { const room = await ruang.buat(user, body); return json(res, 200, { room: room.id, video: room.video }); } catch (err) { if (err instanceof PartyError) throw new AccountError('url', err.message); throw err; }
+      const hit = typeof body.url === 'string' ? resolveVideo(body.url) : null;
+      if (!hit || !hit.videoId) throw new AccountError('url', 'Putar filmnya dulu, baru buat party.');
+      try { const room = await ruang.buat(user, { ...body, url: hit.url }); return json(res, 200, { room: room.id, video: room.video }); } catch (err) { if (err instanceof PartyError) throw new AccountError('url', err.message); throw err; }
     }
     // Permintaan yang mengubah data hanya diterima dari halaman Sebelahan sendiri.
     let same = false; try { same = new URL(req.headers.origin).host === req.headers.host; } catch { /* tanpa Origin: tolak */ }
@@ -265,6 +317,19 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
         corsExt(req, res);
         return json(res, 200, { user: await extUserOf(req) });
       }
+      if (p === '/api/ext/version') {
+        corsExt(req, res);
+        return json(res, 200, { version: EXT_VERSION, safariZip: '/download/sebelahan-safari.zip', chromeZip: '/download/sebelahan-extension.zip', installSh: '/install-safari.sh' });
+      }
+      if (p === '/ext-sidebar' || p === '/ext-popup') {
+        const ancestors = p === '/ext-sidebar'
+          ? [...EXT_PROVIDERS, ...(!env.VERCEL ? ['http://localhost:*', 'http://127.0.0.1:*'] : [])].join(' ')
+          : 'chrome-extension://* safari-web-extension://*';
+        res.setHeader('content-security-policy', CSP.replace("frame-ancestors 'none'", `frame-ancestors ${ancestors}`));
+        if (p === '/ext-sidebar') res.setHeader('permissions-policy', 'camera=*, microphone=*, autoplay=*, clipboard-write=*');
+        const html = (await readFile(path.join(ROOT, 'web', p === '/ext-sidebar' ? 'ext-sidebar.html' : 'ext-popup.html'), 'utf8')).replaceAll('{{merek}}', MEREK);
+        return res.writeHead(200, { 'content-type': TYPES['.html'], 'cache-control': 'private, no-store' }).end(req.method === 'HEAD' ? undefined : html);
+      }
       if (p === '/api/saya') return json(res, 200, { user: await userOf(req) });
       if (p === '/api/kabar' || p === '/api/teman') {
         const user = await userOf(req);
@@ -282,7 +347,7 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
         return json(res, 200, { name: pemilik.name, seat: pemilik.seat, rel: !user ? null : user.id === pemilik.id ? 'saya' : await friends.relation(user.id, pemilik.id) });
       }
       if (p === '/api/health') return json(res, 200, { ok: true });
-      if (p === '/api/config') { corsExt(req, res); return json(res, 200, { iceServers: iceServers(env) }); }
+      if (p === '/api/config') { corsExt(req, res); return json(res, 200, { iceServers: await resolveIceServers(env, now()) }); }
       const room = /^\/api\/ruang\/([a-z0-9]{10})$/.exec(p);
       if (room) {
         const info = await ruang.info(room[1]);

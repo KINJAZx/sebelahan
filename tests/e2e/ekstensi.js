@@ -72,7 +72,7 @@ const brB = await s.browser({ map: nfPort, ext: EXT });
 const a = s.watch((await brA.pages())[0] || await brA.newPage(), 'Ayu');
 const b = s.watch((await brB.pages())[0] || await brB.newPage(), 'Budi');
 
-const sidebarFrame = (page) => until('iframe sidebar', () => page.frames().find((f) => f.url().includes('/sidebar/sidebar.html')));
+const sidebarFrame = (page) => until('iframe sidebar', () => page.frames().find((f) => f.url().includes('/ext-sidebar') || f.url().includes('/sidebar/sidebar.html')));
 
 let inviteLink = '';
 
@@ -106,12 +106,13 @@ await s.step('klik Create Party -> film langsung terbuka + sidebar 360px muncul 
   assert.equal(a.url(), 'https://www.netflix.com/watch/81296027');
   await until('sidebar menempel', () => a.evaluate(() => document.documentElement.classList.contains('sbl-docked') && Boolean(document.getElementById('sbl-sidebar-iframe'))));
   const fA = await sidebarFrame(a);
+  assert.ok(fA.url().startsWith(`${s.origin}/ext-sidebar`), `sidebar harus dimuat live dari server (${fA.url()})`);
   await until('Ayu masuk room', () => fA.$('.nb-seats li'));
   assert.equal(await fA.$eval('.nb-title', (e) => e.textContent), 'Ayah, Aku Mau Cerita');
   inviteLink = await fA.evaluate(() => {
-    // Ambil room ID dari URL iframe untuk membangun link undangan yang sama dengan tombol Salin link
     const u = new URL(location.href);
-    return `${u.searchParams.get('server')}/join/${u.searchParams.get('room')}`;
+    const base = u.searchParams.get('server') || u.origin;
+    return `${base}/join/${u.searchParams.get('room')}`;
   });
   assert.match(inviteLink, /\/join\/[a-z0-9]{10}$/);
 });
@@ -167,6 +168,48 @@ await s.step('sidebar bisa disembunyikan, pesan baru dihitung di tombol buka ula
   await a.click('#sbl-reopen-btn');
   await until('sidebar terbuka lagi', () => a.evaluate(() => document.documentElement.classList.contains('sbl-docked')));
   assert.ok(await fA.$$eval('.nb-text', (l) => l.some((e) => e.textContent === 'mantap banget!')));
+});
+
+await s.step('kamera dan mikrofon dua arah menyala + saling melihat dan mendengar di sidebar live', async () => {
+  await sleep(300);
+  const fA = await sidebarFrame(a);
+  const fB = await sidebarFrame(bWatch);
+  const klikBtn = (frame, label) => frame.$eval(`.nb-tools button[aria-label="${label}"]`, (b) => {
+    const r = b.getBoundingClientRect();
+    if (!r.width || !r.height) throw new Error(`Tombol ${label} tidak tampak`);
+    b.click();
+  });
+  await Promise.all([
+    klikBtn(fA, 'Nyalakan kamera'),
+    klikBtn(fA, 'Nyalakan mikrofon'),
+    klikBtn(fB, 'Nyalakan kamera'),
+    klikBtn(fB, 'Nyalakan mikrofon'),
+  ]);
+  const bothReady = (frame) => frame.evaluate(() => {
+    const vids = [...document.querySelectorAll('.nb-seats video')];
+    const auds = [...document.querySelectorAll('.nb-seats li:not(.is-me) audio')];
+    return vids.length === 2
+      && vids.every((v) => !v.hidden && v.videoWidth > 0)
+      && auds.length === 1
+      && auds[0].srcObject?.getAudioTracks().length === 1;
+  });
+  await until('Ayu melihat video & menerima suara Budi', () => bothReady(fA), 12000);
+  await until('Budi melihat video & menerima suara Ayu', () => bothReady(fB), 12000);
+});
+
+await s.step('saat host pindah film lain, tamu otomatis dialihkan ke film yang sama', async () => {
+  await Promise.all([
+    a.goto('https://www.netflix.com/watch/81325328'),
+    bWatch.waitForNavigation({ timeout: 12000 }),
+  ]);
+  await until('Budi otomatis pindah ke film baru', () => bWatch.url() === 'https://www.netflix.com/watch/81325328', 12000);
+  await until('sidebar Budi tetap menempel di film baru', () => bWatch.evaluate(() => document.documentElement.classList.contains('sbl-docked')));
+});
+
+await s.step('jika tamu berada di beranda /browse saat party aktif, langsung dialihkan kembali ke film host', async () => {
+  await bWatch.goto('https://www.netflix.com/browse');
+  await until('Budi ditarik kembali ke film host', () => bWatch.url() === 'https://www.netflix.com/watch/81325328', 12000);
+  await until('sidebar Budi menempel lagi', () => bWatch.evaluate(() => document.documentElement.classList.contains('sbl-docked')));
 });
 
 nfServer.close();

@@ -5,11 +5,12 @@
 
 const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
 const VIDEO = { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 24 } };
+const DEFAULT_ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
 
 export class Mesh extends EventTarget {
   constructor({ send, iceServers }) {
     super();
-    this.send = send; this.iceServers = iceServers; this.me = null; this.session = ''; this.online = new Map(); this.peers = new Map();
+    this.send = send; this.iceServers = iceServers?.length ? iceServers : DEFAULT_ICE; this.me = null; this.session = ''; this.online = new Map(); this.peers = new Map();
     this.local = new MediaStream();
   }
   emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
@@ -66,43 +67,71 @@ export class Mesh extends EventTarget {
     let p = this.peers.get(id);
     if (p) return p;
     const pc = new RTCPeerConnection({ iceServers: this.iceServers });
-    p = { id, pc, pair: this.pair(id), polite: this.me < id, making: false, ignore: false, stream: new MediaStream(), queue: Promise.resolve(), waiting: [] };
+    p = { id, pc, pair: this.pair(id), polite: this.me < id, making: false, needNeg: false, ignore: false, stream: new MediaStream(), queue: Promise.resolve(), waiting: [], retryTimer: 0, restarts: 0 };
     this.peers.set(id, p);
     const alive = () => this.peers.get(id) === p;
     const post = (data) => alive() && this.send({ t: 'signal', to: id, data: { ...data, pair: p.pair } });
     p.post = post;
-    pc.onnegotiationneeded = async () => {
-      try { p.making = true; await pc.setLocalDescription(); post({ description: pc.localDescription }); }
-      catch (err) { if (alive()) console.warn('[party] negosiasi', err.name); }
-      finally { p.making = false; }
+    const negotiate = async () => {
+      if (!alive() || pc.signalingState === 'closed') return;
+      if (p.making || pc.signalingState !== 'stable') { p.needNeg = true; return; }
+      p.needNeg = false;
+      try {
+        p.making = true;
+        await pc.setLocalDescription();
+        const desc = pc.localDescription?.toJSON ? pc.localDescription.toJSON() : pc.localDescription;
+        post({ description: desc });
+      } catch (err) {
+        if (alive()) console.warn('[party] negosiasi', err.name);
+      } finally {
+        p.making = false;
+        if (p.needNeg && alive() && pc.signalingState === 'stable') negotiate();
+      }
     };
-    pc.onicecandidate = ({ candidate }) => { if (candidate) post({ candidate }); };
+    p.negotiate = negotiate;
+    pc.onnegotiationneeded = negotiate;
+    pc.onicecandidate = ({ candidate }) => {
+      if (candidate) post({ candidate: candidate.toJSON ? candidate.toJSON() : candidate });
+    };
     // Dihitung dari arah yang disepakati, karena kejadian "track" bisa hilang saat tawaran bertabrakan.
-    const sync = () => {
+    const sync = (force = false) => {
       if (!alive() || pc.signalingState !== 'stable') return;
       const want = pc.getTransceivers()
         .filter((t) => /recv/.test(t.currentDirection || '') && t.receiver?.track && t.receiver.track.readyState !== 'ended')
         .map((t) => t.receiver.track);
       const have = p.stream.getTracks();
-      if (want.length === have.length && want.every((t) => have.includes(t))) return;
-      for (const t of have) if (!want.includes(t)) p.stream.removeTrack(t);
-      for (const t of want) if (!have.includes(t)) p.stream.addTrack(t);
-      this.emit('stream', { id, stream: p.stream });
+      const same = want.length === have.length && want.every((t) => have.includes(t));
+      if (!same) {
+        for (const t of have) if (!want.includes(t)) p.stream.removeTrack(t);
+        for (const t of want) if (!have.includes(t)) p.stream.addTrack(t);
+      }
+      if (!same || force) this.emit('stream', { id, stream: p.stream });
+    };
+    const tryRestart = () => {
+      if (!alive() || p.restarts >= 2) return;
+      p.restarts++;
+      pc.restartIce();
     };
     pc.ontrack = (ev) => {
-      if (ev.track) ev.track.onunmute = sync;
+      if (ev.track) ev.track.onunmute = () => sync(true);
       sync();
     };
-    pc.onsignalingstatechange = sync;
+    pc.onsignalingstatechange = () => {
+      if (!alive()) return;
+      sync();
+      if (pc.signalingState === 'stable' && p.needNeg && !p.making) negotiate();
+    };
     pc.oniceconnectionstatechange = () => {
       if (!alive()) return;
-      if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') sync();
-      if (pc.iceConnectionState === 'failed') pc.restartIce();
+      clearTimeout(p.retryTimer);
+      if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') { p.restarts = 0; sync(true); }
+      else if (pc.iceConnectionState === 'disconnected') p.retryTimer = setTimeout(() => { if (alive() && pc.iceConnectionState === 'disconnected') tryRestart(); }, 3500);
+      else if (pc.iceConnectionState === 'failed') { tryRestart(); this.emit('peer', { id, state: 'failed' }); }
     };
     pc.onconnectionstatechange = () => {
       if (!alive()) return;
-      sync();
-      if (pc.connectionState === 'failed') pc.restartIce();
+      if (pc.connectionState === 'connected') { p.restarts = 0; sync(true); }
+      else if (pc.connectionState === 'failed') tryRestart();
       this.emit('peer', { id, state: pc.connectionState });
     };
     for (const t of this.local.getTracks()) pc.addTrack(t, this.local);
@@ -111,6 +140,7 @@ export class Mesh extends EventTarget {
   drop(id) {
     const p = this.peers.get(id);
     if (!p) return;
+    clearTimeout(p.retryTimer);
     this.peers.delete(id); p.pc.close();
     this.emit('stream', { id, stream: null });
   }
@@ -137,7 +167,11 @@ export class Mesh extends EventTarget {
       if (clash && !pc.currentRemoteDescription) { p = this.renew(p); ({ pc } = p); }
       await pc.setRemoteDescription(description);
       for (const c of p.waiting.splice(0)) await pc.addIceCandidate(c).catch(() => {});
-      if (description.type === 'offer') { await pc.setLocalDescription(); p.post({ description: pc.localDescription }); }
+      if (description.type === 'offer') {
+        await pc.setLocalDescription();
+        const desc = pc.localDescription?.toJSON ? pc.localDescription.toJSON() : pc.localDescription;
+        p.post({ description: desc });
+      }
     } else if (candidate) {
       if (!pc.remoteDescription) { p.waiting.push(candidate); return; }
       try { await pc.addIceCandidate(candidate); } catch (err) { if (!p.ignore) throw err; }

@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         buildMenu()
         buildWindow()
         refreshExtensionState()
+        checkCoreUpdate()
         timer = Timer.scheduledTimer(withTimeInterval: 1.8, repeats: true) { [weak self] _ in
             self?.refreshExtensionState()
         }
@@ -138,6 +139,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         label.drawsBackground = false
         label.isBezeled = false
         return label
+    }
+
+    private func checkCoreUpdate() {
+        let localVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
+        guard let url = URL(string: "https://sebelahan.com/api/ext/version") else { return }
+        URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
+            guard let data = data,
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let remoteVer = obj["version"] as? String,
+                  remoteVer != localVer else { return }
+            DispatchQueue.main.async {
+                self?.statusDot.layer?.backgroundColor = NSColor.systemBlue.cgColor
+                self?.statusLabel.stringValue = "Versi baru v\(remoteVer) tersedia — jalankan ulang 1 perintah Terminal"
+            }
+        }.resume()
     }
 
     private func refreshExtensionState() {

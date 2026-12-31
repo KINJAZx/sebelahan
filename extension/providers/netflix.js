@@ -27,7 +27,7 @@ function ensureBridge() {
 const sendNf = (op, value) => window.postMessage({ sblNf: 'cmd', op, value }, '*');
 
 function extractWatchUrl(scope) {
-  const roots = [scope, scope.closest?.('.previewModal--wrapper, .detail-modal, .previewModal--container, .title-card-container, .billboard-row, [role="dialog"]'), document].filter(Boolean);
+  const roots = [scope, scope.closest?.('.previewModal--wrapper, .detail-modal, .previewModal--container, .title-card-container, .billboard-row, [role="dialog"]')].filter(Boolean);
   for (const r of roots) {
     const watchLink = r.querySelector?.('a[href*="/watch/"]');
     if (watchLink) {

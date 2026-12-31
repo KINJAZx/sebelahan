@@ -1,7 +1,7 @@
 // Content script utama di 8 situs provider streaming:
-// 1. Menyisipkan tombol [Logo Sebelahan] Create Party di samping tombol (+) pada kartu/modal/halaman film.
-// 2. Saat diklik, langsung memutar film & memunculkan sidebar Sebelahan (360px) di kanan layar.
-// 3. Menjalankan shared/controller.js agar play/pause/maju/mundur otomatis sinkron & tercatat di chat.
+// 1. Menyisipkan tombol [Logo Sebelahan] Create Party pada film yang ditonton & kartu yang membuka film.
+// 2. Party HANYA dibuat dengan URL film asli (bukan beranda /browse); tamu yang masuk langsung dialihkan otomatis ke film host.
+// 3. Memuat sidebar LIVE dari sebelahan.com/ext-sidebar supaya seluruh pembaruan UI, suara, kamera, dan sinkronisasi otomatis terupdate tanpa install ulang ekstensi.
 import { DEFAULT_SERVER, ext, sendMsg } from '../lib/api.js';
 import { Controller } from '../../shared/controller.js';
 import { resolveVideo } from '../../shared/services.js';
@@ -10,19 +10,25 @@ import { getProviderAdapter } from '../providers/index.js';
 const adapter = getProviderAdapter();
 if (adapter) {
   adapter.init();
+  const EXT_VERSION = ext.runtime.getManifest().version;
   const ICON_URL = ext.runtime.getURL('icons/icon-48.png');
-  const SIDEBAR_URL = ext.runtime.getURL('sidebar/sidebar.html');
-  const SIDEBAR_ORIGIN = (() => {
-    try { const o = new URL(SIDEBAR_URL).origin; return o && o !== 'null' ? o : '*'; } catch { return '*'; }
-  })();
+  const LOCAL_SIDEBAR_URL = ext.runtime.getURL('sidebar/sidebar.html');
+  const safeOrigin = (u) => {
+    try { const o = new URL(u).origin; return o && o !== 'null' ? o : '*'; } catch { return '*'; }
+  };
 
   let sidebarHost = null, sidebarFrame = null, reopenBtn = null, cornerPill = null;
   let sidebarOpen = false, unread = 0;
-  let activeState = null, serverOffset = 0, mayControl = true;
+  let activeState = null, roomVideo = null, serverOffset = 0, mayControl = true, isHost = false;
+  let activeSidebarOrigin = '*', sidebarReady = false, fallbackTimer = 0;
   let controller = null, currentVideoId = null, lastUrl = location.href;
-  let scanTimer = 0, creating = false;
+  let scanTimer = 0, creating = false, redirecting = false;
 
-  const postSidebar = (data) => sidebarFrame?.contentWindow?.postMessage({ sbl: 'host', ...data }, SIDEBAR_ORIGIN);
+  const postSidebar = (data) => {
+    if (!sidebarFrame?.contentWindow) return;
+    try { sidebarFrame.contentWindow.postMessage({ sbl: 'host', ...data }, activeSidebarOrigin); }
+    catch { sidebarFrame.contentWindow.postMessage({ sbl: 'host', ...data }, '*'); }
+  };
 
   function setDocked(on) {
     sidebarOpen = on;
@@ -32,7 +38,7 @@ if (adapter) {
       reopenBtn.hidden = on || !activeState;
       if (on) { unread = 0; paintBadge(); }
     }
-    if (cornerPill) cornerPill.hidden = !!activeState;
+    if (cornerPill) cornerPill.hidden = !!activeState || !adapter.currentVideo();
   }
 
   function paintBadge() {
@@ -58,7 +64,18 @@ if (adapter) {
     return reopenBtn;
   }
 
-  function mountSidebar({ room = '', server = DEFAULT_SERVER, auth = false } = {}) {
+  function buildSidebarUrl({ room = '', server = DEFAULT_SERVER, auth = false, local = false } = {}) {
+    const base = local ? LOCAL_SIDEBAR_URL : `${server}/ext-sidebar`;
+    const u = new URL(base);
+    if (local) u.searchParams.set('server', server);
+    u.searchParams.set('service', adapter.id);
+    u.searchParams.set('extv', EXT_VERSION);
+    if (room) u.searchParams.set('room', room);
+    if (auth) u.searchParams.set('auth', '1');
+    return u.href;
+  }
+
+  function mountSidebar({ room = '', server = DEFAULT_SERVER, auth = false, local = false } = {}) {
     ensureReopen();
     if (!sidebarHost) {
       sidebarHost = document.createElement('div');
@@ -69,19 +86,28 @@ if (adapter) {
       sidebarHost.append(sidebarFrame);
       document.documentElement.append(sidebarHost);
     }
-    const u = new URL(SIDEBAR_URL);
-    u.searchParams.set('server', server);
-    u.searchParams.set('service', adapter.id);
-    if (room) u.searchParams.set('room', room);
-    if (auth) u.searchParams.set('auth', '1');
-    if (sidebarFrame.src !== u.href) sidebarFrame.src = u.href;
+    const targetHref = buildSidebarUrl({ room, server, auth, local });
+    if (sidebarFrame.src !== targetHref) {
+      sidebarReady = false;
+      activeSidebarOrigin = safeOrigin(targetHref);
+      sidebarFrame.src = targetHref;
+      clearTimeout(fallbackTimer);
+      if (!local) {
+        // Jika offline/terblokir CSP di situs tertentu, otomatis jatuh ke sidebar bawaan lokal.
+        fallbackTimer = setTimeout(() => {
+          if (!sidebarReady && sidebarFrame) mountSidebar({ room, server, auth, local: true });
+        }, 4500);
+      }
+    }
     setDocked(true);
   }
 
   function unmountSidebar() {
+    clearTimeout(fallbackTimer);
     controller?.destroy();
     controller = null;
     currentVideoId = null;
+    roomVideo = null;
     activeState = null;
     setDocked(false);
     sidebarHost?.remove(); sidebarHost = null; sidebarFrame = null;
@@ -112,6 +138,17 @@ if (adapter) {
     if (playerAdapter) c.attach(playerAdapter, cur.videoId, { fresh });
   }
 
+  async function redirectToFilm(video) {
+    if (redirecting || !video?.url || !video.videoId || video.service !== adapter.id) return;
+    const cur = adapter.currentVideo();
+    if (cur && cur.videoId === video.videoId) return;
+    redirecting = true;
+    if (activeState?.room) {
+      await sendMsg({ type: 'SET_TAB_STATE', state: { ...activeState, mode: 'active', url: video.url, title: video.title || activeState.title || '', fresh: false } });
+    }
+    location.assign(video.url);
+  }
+
   async function handleCreateClick(anchor, btn) {
     if (creating) return;
     creating = true;
@@ -121,11 +158,18 @@ if (adapter) {
     if (labelEl) labelEl.textContent = 'Menyiapkan…';
 
     const cur = adapter.currentVideo();
-    const targetUrl = anchor.videoUrl || cur?.url || '';
+    const rawTarget = anchor.videoUrl || cur?.url || '';
+    const resolved = rawTarget ? resolveVideo(rawTarget) : null;
+    const targetUrl = resolved?.videoId ? resolved.url : '';
     const title = anchor.title || cur?.title || '';
 
+    // Party hanya boleh dibuat dengan URL film asli (memiliki videoId), tidak pernah dengan beranda /browse.
     if (targetUrl) {
-      const r = await sendMsg({ type: 'CREATE_PARTY', service: adapter.id, url: targetUrl, title, playing: true, position: 0 });
+      const onSameFilm = Boolean(cur && cur.videoId === resolved.videoId);
+      const snap = onSameFilm ? adapter.createPlayerAdapter?.()?.read?.() : null;
+      const playing = snap?.ready ? !!snap.playing : true;
+      const position = snap?.ready && Number.isFinite(snap.position) ? snap.position : 0;
+      const r = await sendMsg({ type: 'CREATE_PARTY', service: adapter.id, url: targetUrl, title, playing, position });
       creating = false;
       btn.disabled = false;
       if (labelEl) labelEl.textContent = oldText;
@@ -136,28 +180,37 @@ if (adapter) {
         return;
       }
       if (!r.ok) {
-        if (labelEl) { labelEl.textContent = 'Gagal, coba lagi'; setTimeout(() => { labelEl.textContent = oldText; }, 2200); }
+        if (labelEl) { labelEl.textContent = r.error || 'Putar filmnya dulu'; setTimeout(() => { labelEl.textContent = oldText; }, 2400); }
         return;
       }
       activeState = r.state;
+      roomVideo = r.video || null;
       mountSidebar({ room: r.room, server: r.server });
       // Mulai putar film langsung: klik tombol play kartu atau navigasi ke halaman tonton.
-      if (!cur || cur.url !== targetUrl) {
+      if (!onSameFilm) {
         if (anchor.triggerPlay) anchor.triggerPlay();
         else location.assign(targetUrl);
       } else {
         attachPlayer(true);
-        controller?.adapter?.play?.().catch(() => {});
+        if (!snap?.ready) controller?.adapter?.play?.().catch(() => {});
       }
       return;
     }
 
-    // Jika kartu tidak punya URL langsung di DOM: tandai pendingCreate lalu klik tombol Play bawaan provider.
-    await sendMsg({ type: 'ARM_PENDING_CREATE', service: adapter.id, title });
+    // Kartu belum memiliki URL /watch di DOM: tandai pendingCreate lalu putar filmnya dulu — party baru dibuat saat pemutar film terbuka.
+    if (anchor.triggerPlay) {
+      const arm = await sendMsg({ type: 'ARM_PENDING_CREATE', service: adapter.id, title });
+      activeState = { mode: 'pendingCreate', service: adapter.id, title, server: arm?.server || DEFAULT_SERVER };
+      creating = false;
+      btn.disabled = false;
+      if (labelEl) labelEl.textContent = oldText;
+      anchor.triggerPlay();
+      return;
+    }
+
     creating = false;
     btn.disabled = false;
-    if (labelEl) labelEl.textContent = oldText;
-    if (anchor.triggerPlay) anchor.triggerPlay();
+    if (labelEl) { labelEl.textContent = 'Putar filmnya dulu'; setTimeout(() => { labelEl.textContent = oldText; }, 2200); }
   }
 
   function makeCreateButton(anchor, extraClass = '') {
@@ -198,6 +251,9 @@ if (adapter) {
           if (cur && anchor.container?.querySelector(':scope > .sbl-create-btn')) hasInlineOnWatch = true;
           continue;
         }
+        // Jangan tampilkan tombol pada elemen yang tidak punya film atau tombol putar film.
+        const hasFilmTarget = Boolean((anchor.videoUrl && resolveVideo(anchor.videoUrl)?.videoId) || cur?.videoId || anchor.triggerPlay);
+        if (!hasFilmTarget) continue;
         const btn = makeCreateButton(anchor);
         if (anchor.insertAfter && anchor.insertAfter.parentElement === anchor.container) {
           anchor.insertAfter.insertAdjacentElement('afterend', btn);
@@ -219,10 +275,11 @@ if (adapter) {
     const { state, server } = await sendMsg({ type: 'GET_TAB_STATE' });
     if (!state) return;
     const cur = adapter.currentVideo();
-    if (state.mode === 'pendingCreate' && cur) {
+    if (state.mode === 'pendingCreate' && cur?.videoId) {
       const r = await sendMsg({ type: 'CREATE_PARTY', service: adapter.id, url: cur.url, title: state.title || cur.title, playing: true, position: 0, locked: state.locked });
       if (r.ok) {
         activeState = r.state;
+        roomVideo = r.video || null;
         mountSidebar({ room: r.room, server: r.server });
         attachPlayer(true);
       } else if (r.status === 401) {
@@ -233,16 +290,37 @@ if (adapter) {
     }
     if (state.mode === 'active' && state.room) {
       activeState = state;
+      isHost = state.role === 'host';
+      const stateHit = state.url ? resolveVideo(state.url) : null;
+      if (stateHit?.videoId && stateHit.service === adapter.id) {
+        if (!cur?.videoId) {
+          // Tab masih di beranda /browse padahal party sudah punya film -> langsung alihkan ke filmnya.
+          redirectToFilm({ ...stateHit, title: state.title || '' });
+          return;
+        }
+        if (cur.videoId !== stateHit.videoId) {
+          if (state.role === 'host') {
+            // Host sengaja berpindah ke film/episode baru -> perbarui state tab agar semua tamu ikut beralih saat tersambung.
+            activeState = { ...state, url: cur.url, title: cur.title || state.title || '' };
+            sendMsg({ type: 'SET_TAB_STATE', state: activeState });
+          } else {
+            redirectToFilm({ ...stateHit, title: state.title || '' });
+            return;
+          }
+        }
+      }
       mountSidebar({ room: state.room, server: state.server || server });
       attachPlayer(!!state.fresh);
     } else if (state.mode === 'needsAuth') {
       const me = await sendMsg({ type: 'GET_ME', server: state.server || server });
       if (me?.user) {
-        const targetUrl = state.url || cur?.url || '';
-        if (targetUrl) {
-          const r = await sendMsg({ type: 'CREATE_PARTY', service: adapter.id, url: targetUrl, title: state.title || cur?.title || '', playing: true, position: 0, locked: state.locked, server: state.server || server });
+        const rawTarget = state.url || cur?.url || '';
+        const resolved = rawTarget ? resolveVideo(rawTarget) : null;
+        if (resolved?.videoId) {
+          const r = await sendMsg({ type: 'CREATE_PARTY', service: adapter.id, url: resolved.url, title: state.title || cur?.title || '', playing: true, position: 0, locked: state.locked, server: state.server || server });
           if (r.ok) {
             activeState = r.state;
+            roomVideo = r.video || null;
             mountSidebar({ room: r.room, server: r.server });
             attachPlayer(true);
             return;
@@ -259,33 +337,69 @@ if (adapter) {
   async function onUrlChange() {
     if (location.href === lastUrl) return;
     lastUrl = location.href;
+    redirecting = false;
     scheduleScan();
     const cur = adapter.currentVideo();
-    if (activeState?.mode === 'pendingCreate' && cur) {
+    if (activeState?.mode === 'pendingCreate' && cur?.videoId) {
       await checkTabState();
       return;
     }
-    if (activeState?.mode === 'active' && cur) {
-      if (currentVideoId && cur.videoId !== currentVideoId && mayControl) {
-        // Host/pengguna pindah ke episode atau video lain: kabari seluruh ruang.
+    if (activeState?.mode === 'active' && cur?.videoId) {
+      // Host mulai memutar film atau berpindah ke episode/film lain: langsung kabari ruang & alihkan semua tamu ke film ini!
+      if (mayControl && (!roomVideo?.videoId || cur.videoId !== roomVideo.videoId)) {
+        roomVideo = { service: adapter.id, url: cur.url, videoId: cur.videoId, title: cur.title };
+        activeState = { ...activeState, url: cur.url, title: cur.title || activeState.title || '' };
+        sendMsg({ type: 'SET_TAB_STATE', state: activeState });
         postSidebar({ action: 'send', msg: { t: 'video', url: cur.url, title: cur.title } });
       }
       attachPlayer(false);
     }
   }
 
-  // Pesan dari Sidebar iframe
-  window.addEventListener('message', (e) => {
-    if (e.source !== sidebarFrame?.contentWindow || (SIDEBAR_ORIGIN !== '*' && e.origin !== SIDEBAR_ORIGIN) || !e.data || e.data.sbl !== 'sidebar') return;
+  // Pesan dari Sidebar iframe (baik live dari sebelahan.com/ext-sidebar maupun cadangan lokal)
+  window.addEventListener('message', async (e) => {
+    if (e.source !== sidebarFrame?.contentWindow || (activeSidebarOrigin !== '*' && e.origin !== activeSidebarOrigin) || !e.data || e.data.sbl !== 'sidebar') return;
     const m = e.data;
-    if (m.action === 'hide') setDocked(false);
-    else if (m.action === 'unblock') controller?.unblock();
-    else if (m.action === 'clock') serverOffset = m.offset || 0;
-    else if (m.action === 'perm') mayControl = !!m.mayControl;
-    else if (m.action === 'chat' && !sidebarOpen) { unread++; paintBadge(); }
-    else if (m.action === 'joined') {
+    if (m.action === 'ready') {
+      sidebarReady = true;
+      clearTimeout(fallbackTimer);
+    } else if (m.action === 'reqTicket') {
+      const r = await sendMsg({ type: 'GET_TICKET', server: activeState?.server || DEFAULT_SERVER });
+      postSidebar({ action: 'resTicket', reqId: m.reqId, ticket: r.ok ? r.ticket : null });
+    } else if (m.action === 'openLogin') {
+      sendMsg({ type: 'OPEN_LOGIN', server: activeState?.server || DEFAULT_SERVER });
+    } else if (m.action === 'clearState') {
+      sendMsg({ type: 'SET_TAB_STATE', state: null });
+    } else if (m.action === 'hide') {
+      setDocked(false);
+    } else if (m.action === 'unblock') {
+      controller?.unblock();
+    } else if (m.action === 'clock') {
+      serverOffset = m.offset || 0;
+    } else if (m.action === 'perm') {
       mayControl = !!m.mayControl;
+      if (typeof m.isHost === 'boolean') isHost = m.isHost;
+    } else if (m.action === 'chat' && !sidebarOpen) {
+      unread++; paintBadge();
+    } else if (m.action === 'joined') {
+      mayControl = !!m.mayControl;
+      isHost = typeof m.isHost === 'boolean' ? m.isHost : activeState?.role === 'host';
       if (Number.isFinite(m.serverOffset)) serverOffset = m.serverOffset;
+      roomVideo = m.video || roomVideo;
+      const cur = adapter.currentVideo();
+      // 1. Host sedang memutar film yang berbeda (atau ruang belum punya film) -> sinkronkan film host ke seluruh party!
+      if (isHost && mayControl && cur?.videoId && (!m.video?.videoId || m.video.videoId !== cur.videoId)) {
+        roomVideo = { service: adapter.id, url: cur.url, videoId: cur.videoId, title: cur.title };
+        if (activeState) {
+          activeState = { ...activeState, role: 'host', url: cur.url, title: cur.title || activeState.title || '' };
+          sendMsg({ type: 'SET_TAB_STATE', state: activeState });
+        }
+        postSidebar({ action: 'send', msg: { t: 'video', url: cur.url, title: cur.title } });
+      } else if (m.video?.videoId && m.video.service === adapter.id && (!cur || cur.videoId !== m.video.videoId)) {
+        // 2. Tamu (atau tab masih di beranda /browse) -> langsung alihkan otomatis ke film yang sedang ditonton party!
+        redirectToFilm(m.video);
+        return;
+      }
       attachPlayer(!!activeState?.fresh);
       if (activeState) activeState.fresh = false;
       controller?.resetReports();
@@ -293,9 +407,10 @@ if (adapter) {
     } else if (m.action === 'playback') {
       controller?.setPlayback(m.playback, { mine: m.mine, force: m.force });
     } else if (m.action === 'video') {
+      roomVideo = m.video || roomVideo;
       const cur = adapter.currentVideo();
-      if (m.video?.url && m.video.service === adapter.id && (!cur || cur.videoId !== m.video.videoId)) {
-        location.assign(m.video.url);
+      if (m.video?.videoId && m.video.service === adapter.id && (!cur || cur.videoId !== m.video.videoId)) {
+        redirectToFilm(m.video);
       } else {
         attachPlayer(false);
         controller?.setPlayback(m.playback, { force: true });
@@ -305,15 +420,22 @@ if (adapter) {
     }
   });
 
-  // Pesan dari Background (misalnya setelah pengguna selesai login Sebelahan di tab baru)
+  // Pesan dari Background (misalnya setelah pengguna selesai login Sebelahan di tab baru atau saat tab baru bergabung ke party)
   ext.runtime.onMessage.addListener((msg) => {
+    if (msg?.type === 'SYNC_TAB_STATE' && !activeState) {
+      checkTabState();
+      return;
+    }
     if (msg?.type === 'AUTH_UPDATED' && activeState?.mode === 'needsAuth') {
       const cur = adapter.currentVideo();
-      const targetUrl = activeState.url || cur?.url || '';
-      sendMsg({ type: 'CREATE_PARTY', service: adapter.id, url: targetUrl, title: activeState.title || cur?.title || '', playing: true, position: 0 })
+      const rawTarget = activeState.url || cur?.url || '';
+      const resolved = rawTarget ? resolveVideo(rawTarget) : null;
+      if (!resolved?.videoId) return;
+      sendMsg({ type: 'CREATE_PARTY', service: adapter.id, url: resolved.url, title: activeState.title || cur?.title || '', playing: true, position: 0 })
         .then((r) => {
           if (!r.ok) return;
           activeState = r.state;
+          roomVideo = r.video || null;
           postSidebar({ action: 'start', room: r.room, server: r.server });
           attachPlayer(true);
         });
