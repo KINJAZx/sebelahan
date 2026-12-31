@@ -236,6 +236,21 @@ if (adapter) {
       mountSidebar({ room: state.room, server: state.server || server });
       attachPlayer(!!state.fresh);
     } else if (state.mode === 'needsAuth') {
+      const me = await sendMsg({ type: 'GET_ME', server: state.server || server });
+      if (me?.user) {
+        const targetUrl = state.url || cur?.url || '';
+        if (targetUrl) {
+          const r = await sendMsg({ type: 'CREATE_PARTY', service: adapter.id, url: targetUrl, title: state.title || cur?.title || '', playing: true, position: 0, locked: state.locked, server: state.server || server });
+          if (r.ok) {
+            activeState = r.state;
+            mountSidebar({ room: r.room, server: r.server });
+            attachPlayer(true);
+            return;
+          }
+        }
+        await sendMsg({ type: 'SET_TAB_STATE', state: null });
+        return;
+      }
       activeState = state;
       mountSidebar({ server: state.server || server, auth: true });
     }
