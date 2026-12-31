@@ -1,5 +1,5 @@
-// Service Worker Ekstensi Sebelahan (MV3 — kompatibel Chrome, Edge, Brave, dan Safari).
-import { DEFAULT_SERVER, ext, storageGet, storageRemove, storageSet, tabsCreate, tabsSend } from './lib/api.js';
+// Service Worker / Background Ekstensi Sebelahan (MV3 — kompatibel Chrome, Edge, Brave, dan Safari).
+import { DEFAULT_SERVER, ext, isBrowserApi, storageGet, storageRemove, storageSet, tabsCreate, tabsSend } from './lib/api.js';
 
 const TAB_TTL = 6 * 3600 * 1000;
 const tabKey = (id) => `tab_${id}`;
@@ -148,9 +148,15 @@ async function handleMessage(msg, sender) {
   }
 }
 
-ext.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  handleMessage(msg, sender)
-    .then((res) => sendResponse(res))
-    .catch((err) => sendResponse({ ok: false, error: err?.message || 'Galat ekstensi.' }));
-  return true;
-});
+if (isBrowserApi) {
+  ext.runtime.onMessage.addListener((msg, sender) =>
+    handleMessage(msg, sender).catch((err) => ({ ok: false, error: err?.message || 'Galat ekstensi.' }))
+  );
+} else {
+  ext.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    handleMessage(msg, sender)
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: err?.message || 'Galat ekstensi.' }));
+    return true;
+  });
+}

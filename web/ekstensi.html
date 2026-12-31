@@ -1,41 +1,50 @@
 <!doctype html>
 <html lang="id"><head><!--kepala-->
-<title>Ekstensi {{merek}} untuk Chrome, Edge, dan Safari</title><meta name="description" content="Pasang ekstensi {{merek}} supaya tombol Create Party dan sidebar muncul langsung di Netflix, YouTube, Disney+, dan layanan lainnya."></head>
+<title>Pasang Ekstensi {{merek}} untuk Safari, Chrome, Edge, dan Brave</title><meta name="description" content="Pasang ekstensi {{merek}} supaya tombol Create Party dan sidebar langsung menyatu di 1 tab Netflix, YouTube, Disney+, dan layanan lainnya."></head>
 <body>
 <!--atas-->
 <main id="content">
-<div class="kepala-halaman"><div class="wadah"><h1>Pasang ekstensi {{merek}}</h1><p>Tombol <strong>Create Party</strong> muncul tepat di samping tombol <strong>+</strong> pada kartu film di Netflix, Disney+, YouTube, dan layanan lain — klik sekali, film langsung putar bersama sidebar party.</p></div></div>
-<div class="wadah baris-isi">
-<section>
-  <h2>1. Unduh paket ekstensi</h2>
+<div class="kepala-halaman"><div class="wadah"><h1>Pasang ekstensi {{merek}}</h1><p>Supaya tombol <strong>Create Party</strong> dan sidebar obrolan langsung menyatu di dalam 1 tab Netflix, Disney+, YouTube, dan layanan lain — gratis tanpa perlu Xcode.</p></div></div>
+<div class="wadah baris-isi" id="panduan-ekstensi">
+<section id="status-ekstensi" hidden>
+  <h2>Sudah terpasang</h2>
   <div>
-    <p>Satu paket ekstensi Manifest V3 yang mendukung Chrome, Edge, Brave, dan Safari (macOS).</p>
-    <p class="aksi"><a class="tombol" href="/download/sebelahan-extension.zip" download>Unduh ekstensi (.zip)</a><a class="tombol garis" href="/start">Kembali pilih layanan</a></p>
+    <p><strong>Ekstensi {{merek}} sudah aktif di browser ini.</strong> Klik layanan streaming di halaman mulai untuk langsung menonton bareng di 1 tab.</p>
+    <p class="aksi"><a class="tombol" href="/start">Mulai pilih tontonan</a></p>
   </div>
 </section>
-<section>
-  <h2>2. Pasang di Chrome, Edge, atau Brave</h2>
-  <ol>
-    <li>Ekstrak berkas <code>sebelahan-extension.zip</code> yang baru diunduh.</li>
-    <li>Buka <code>chrome://extensions</code> (atau <code>edge://extensions</code>) di tab baru, lalu nyalakan <strong>Developer mode</strong> di pojok kanan atas.</li>
-    <li>Tekan <strong>Load unpacked</strong> dan pilih folder hasil ekstrak. Selesai! Sekarang klik layanan mana pun di <a href="/start">Mulai party</a>.</li>
-  </ol>
+<section id="pasang-safari">
+  <h2>Safari di Mac</h2>
+  <div>
+    <p>Cukup unduh aplikasinya dan aktifkan sekali saja. Tidak perlu Xcode atau terminal.</p>
+    <p class="aksi"><a class="tombol" href="/download/sebelahan-safari.zip" download>Unduh untuk Safari (Mac)</a><a class="tombol garis" href="/start">Kembali pilih layanan</a></p>
+    <ol>
+      <li>Klik tombol <strong>Unduh untuk Safari (Mac)</strong> di atas — Safari langsung mengekstrak aplikasi <strong>{{merek}}</strong>.</li>
+      <li>Pindahkan aplikasi <strong>{{merek}}</strong> ke folder <strong>Applications</strong>, lalu buka aplikasinya dan tekan <strong>Buka Pengaturan Ekstensi Safari</strong>.</li>
+      <li>Centang <strong>{{merek}} — Nonton Bareng</strong> dan pilih <strong>Selalu Izinkan di Setiap Situs Web</strong> (<em>Always Allow on Every Website</em>). Jika belum muncul di daftar (karena versi gratis tanpa biaya Apple), buka tab <strong>Lanjutan / Advanced</strong> → centang opsi fitur pengembang web → lalu klik menu atas <strong>Develop → Allow Unsigned Extensions</strong>.</li>
+    </ol>
+  </div>
 </section>
-<section>
-  <h2>3. Pasang di Safari (macOS)</h2>
-  <ol>
-    <li>Pastikan Xcode terpasang di Mac, lalu jalankan perintah <code>npm run build:safari</code> di folder proyek (atau konversi folder ekstensi memakai <code>xcrun safari-web-extension-converter</code>).</li>
-    <li>Buka proyek Xcode yang terbentuk, klik tombol <strong>Run</strong>, lalu aktifkan ekstensi <strong>{{merek}}</strong> di <strong>Safari → Settings → Extensions</strong>.</li>
-    <li>Izinkan akses di <code>sebelahan.com</code> dan layanan streaming pilihanmu.</li>
-  </ol>
+<section id="pasang-chrome">
+  <h2>Chrome, Edge, atau Brave</h2>
+  <div>
+    <p>Satu paket ekstensi untuk semua browser berbasis Chromium — pasang sekali (~20 detik).</p>
+    <p class="aksi"><a class="tombol" href="/download/sebelahan-extension.zip" download>Unduh untuk Chrome / Edge / Brave</a><a class="tombol garis" href="/start">Kembali pilih layanan</a></p>
+    <ol>
+      <li>Unduh lalu ekstrak berkas <code>sebelahan-extension.zip</code>.</li>
+      <li>Buka <code>chrome://extensions</code> (atau <code>edge://extensions</code>), lalu nyalakan <strong>Developer mode</strong> di pojok kanan atas.</li>
+      <li>Tekan <strong>Load unpacked</strong> dan pilih folder hasil ekstrak. Selesai!</li>
+    </ol>
+  </div>
 </section>
 <section>
   <h2>Privasi &amp; izin</h2>
   <div>
-    <p>{{merek}} tidak pernah membaca kata sandi, cookie login, atau menyiarkan ulang video. Ekstensi hanya menyisipkan tombol Create Party, menampilkan sidebar obrolan/kamera, dan menyamakan posisi waktu pemutaran.</p>
+    <p>{{merek}} tidak pernah membaca kata sandi, cookie login, atau menyiarkan ulang video. Ekstensi hanya menyisipkan tombol Create Party, menampilkan sidebar obrolan/kamera di tab yang sama, dan menyamakan waktu pemutaran.</p>
   </div>
 </section>
 </div>
 </main>
 <!--bawah-->
+<script type="module" src="/js/ekstensi.js"></script>
 </body></html>

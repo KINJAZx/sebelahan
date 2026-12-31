@@ -12,7 +12,9 @@ if (adapter) {
   adapter.init();
   const ICON_URL = ext.runtime.getURL('icons/icon-48.png');
   const SIDEBAR_URL = ext.runtime.getURL('sidebar/sidebar.html');
-  const SIDEBAR_ORIGIN = new URL(SIDEBAR_URL).origin;
+  const SIDEBAR_ORIGIN = (() => {
+    try { const o = new URL(SIDEBAR_URL).origin; return o && o !== 'null' ? o : '*'; } catch { return '*'; }
+  })();
 
   let sidebarHost = null, sidebarFrame = null, reopenBtn = null, cornerPill = null;
   let sidebarOpen = false, unread = 0;
@@ -259,7 +261,7 @@ if (adapter) {
 
   // Pesan dari Sidebar iframe
   window.addEventListener('message', (e) => {
-    if (e.origin !== SIDEBAR_ORIGIN || e.source !== sidebarFrame?.contentWindow || !e.data || e.data.sbl !== 'sidebar') return;
+    if (e.source !== sidebarFrame?.contentWindow || (SIDEBAR_ORIGIN !== '*' && e.origin !== SIDEBAR_ORIGIN) || !e.data || e.data.sbl !== 'sidebar') return;
     const m = e.data;
     if (m.action === 'hide') setDocked(false);
     else if (m.action === 'unblock') controller?.unblock();
