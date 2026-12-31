@@ -136,7 +136,7 @@ export class Panel extends EventTarget {
   }
   finish(reason) {
     if (this.ended) return;
-    this.ended = true; this.endReason = reason; this.closeSheet(false); this.mesh?.close(); this.conn?.stop(reason); this.emit('ended', reason);
+    this.ended = true; this.endReason = reason; this.closeSheet(false); this.stopMeters(); this.mesh?.close(); this.conn?.stop(reason); this.emit('ended', reason);
   }
   leave() { this.finish('leave'); this.showCover('Kamu keluar dari party', 'Partynya masih berjalan selama ada yang menonton.', 'Kembali ke party', () => this.emit('retry')); }
 
@@ -160,11 +160,13 @@ export class Panel extends EventTarget {
     if (!m) return;
     let t = this.tiles.get(id);
     if (!t) {
-      const video = el('video', { autoplay: true, playsInline: true, hidden: true });
+      const video = el('video', { autoplay: true, playsInline: true, muted: true, hidden: true });
+      // Audio terpisah dari <video hidden> supaya Safari WebKit tetap memutar suara teman meski kameranya mati.
+      const audio = el('audio', { autoplay: true, playsInline: true });
       const art = el('div', { className: 'nb-art' }), name = el('span', { className: 'nb-name', asli: true }), flag = el('span', { className: 'nb-flag' }), mic = el('span', { className: 'nb-mic' });
-      const li = el('li', { data: { id } }, el('div', { className: 'nb-frame' }, art, video, mic), name, flag);
+      const li = el('li', { data: { id } }, el('div', { className: 'nb-frame' }, art, video, mic), audio, name, flag);
       const menu = el('button', { type: 'button', className: 'nb-orang', hidden: true, onclick: () => this.openPerson(id) }); li.firstElementChild.append(menu);
-      t = { li, video, art, name, flag, mic, menu }; this.tiles.set(id, t); this.seats.append(li);
+      t = { li, video, audio, art, name, flag, mic, menu }; this.tiles.set(id, t); this.seats.append(li);
     }
     const mine = id === this.me, cam = mine ? !!this.mesh?.cam : m.cam, mic = mine ? !!this.mesh?.mic : m.mic;
     if (t.seat !== m.seat) { t.art.replaceChildren(seat(m.seat)); t.seat = m.seat; }
@@ -173,7 +175,15 @@ export class Panel extends EventTarget {
     t.menu.hidden = mine || !this.teman; t.menu.setAttribute('aria-label', `Pilihan untuk ${m.name}`);
     t.li.classList.toggle('is-off', !m.online);
     t.mic.replaceChildren(...(mic ? [icon('mic')] : [])); t.mic.title = mic ? 'Mikrofon menyala' : '';
-    if (mine) { t.video.muted = true; const s = cam ? this.mesh.local : null; if (t.video.srcObject !== s) t.video.srcObject = s; t.li.classList.add('is-me'); }
+    if (mine) {
+      t.video.muted = true; t.audio.muted = true;
+      const vTracks = cam ? this.mesh.local.getVideoTracks() : [];
+      const curV = t.video.srcObject?.getVideoTracks()?.[0] || null;
+      if (curV !== (vTracks[0] || null)) t.video.srcObject = vTracks.length ? new MediaStream(vTracks) : null;
+      if (vTracks.length) t.video.play().catch(() => {});
+      t.li.classList.add('is-me');
+      this.watchVoice(id, mic ? this.mesh.local : null);
+    }
     t.video.hidden = !cam || !t.video.srcObject?.getVideoTracks().length;
     this.susun();
   }
@@ -183,33 +193,94 @@ export class Panel extends EventTarget {
     s.dataset.cams = String(cams); s.dataset.susun = n <= 4 ? 'satu' : n <= 8 ? 'dua' : 'geser';
     s.style.setProperty('--kolom', String(cams ? Math.min(4, Math.max(2, n)) : 4)); s.toggleAttribute('data-lebar', cams > 0 && n <= 3);
   }
-  dropTile(id) { const t = this.tiles.get(id); if (t) { t.video.srcObject = null; t.li.remove(); this.tiles.delete(id); this.susun(); } if (this.sheetKind === id) this.closeSheet(); }
+  dropTile(id) { this.watchVoice(id, null); const t = this.tiles.get(id); if (t) { t.video.srcObject = null; t.audio.srcObject = null; t.li.remove(); this.tiles.delete(id); this.susun(); } if (this.sheetKind === id) this.closeSheet(); }
   attachStream(id, stream) {
     const t = this.tiles.get(id);
     if (!t) return;
-    if (t.video.srcObject !== stream) t.video.srcObject = stream;
-    if (stream) this.play(t.video);
+    const vTracks = stream ? stream.getVideoTracks() : [];
+    const aTracks = stream ? stream.getAudioTracks() : [];
+    const curV = t.video.srcObject?.getVideoTracks()?.[0] || null;
+    if (curV !== (vTracks[0] || null)) t.video.srcObject = vTracks.length ? new MediaStream(vTracks) : null;
+    if (vTracks.length) { t.video.muted = true; t.video.play().catch(() => {}); }
+    const curA = t.audio.srcObject?.getAudioTracks()?.[0] || null;
+    if (curA !== (aTracks[0] || null)) t.audio.srcObject = aTracks.length ? new MediaStream(aTracks) : null;
+    if (aTracks.length) this.playAudio(t.audio);
+    else this.checkSoundBanner();
+    this.watchVoice(id, aTracks.length ? t.audio.srcObject : null);
     this.paintTile(id);
   }
-  /** Browser bisa menahan suara sebelum halaman pernah diklik. Gambarnya tetap ditampilkan, suaranya menunggu tombol. */
-  play(video) {
-    video.muted = false;
-    video.play().catch((e) => {
+  checkSoundBanner() {
+    const perlu = [...this.tiles.entries()].some(([id, t]) => id !== this.me && t.audio.srcObject?.getAudioTracks().length && t.audio.paused);
+    if (!perlu) this.sound.hidden = true;
+  }
+  /** Browser bisa menahan suara sebelum halaman pernah diklik. Video selalu tampil (muted), suara lewat <audio> terpisah. */
+  playAudio(audio) {
+    audio.muted = false;
+    audio.volume = 1;
+    audio.play().then(() => this.checkSoundBanner()).catch((e) => {
       if (e.name !== 'NotAllowedError') return;
-      video.muted = true; video.play().catch(() => {}); this.sound.hidden = !video.srcObject?.getAudioTracks().length;
+      this.sound.hidden = false;
     });
   }
-  playAll() { this.sound.hidden = true; for (const [id, t] of this.tiles) if (id !== this.me && t.video.srcObject) this.play(t.video); }
+  playAll() {
+    this.sound.hidden = true;
+    if (this.voiceCtx?.state === 'suspended') this.voiceCtx.resume().catch(() => {});
+    for (const [id, t] of this.tiles) {
+      if (id === this.me) { if (t.video.srcObject) t.video.play().catch(() => {}); continue; }
+      if (t.video.srcObject) t.video.play().catch(() => {});
+      if (t.audio.srcObject) this.playAudio(t.audio);
+    }
+  }
+  /** Indikator cincin hijau lembut saat mikrofon menangkap suara agar pengguna yakin suaranya masuk. */
+  watchVoice(id, stream) {
+    this.meters ||= new Map();
+    const aTrack = stream?.getAudioTracks?.()[0] || null;
+    const prev = this.meters.get(id);
+    if (prev?.track === aTrack) return;
+    if (prev) { prev.stop(); this.meters.delete(id); }
+    const tile = this.tiles.get(id);
+    tile?.li.classList.remove('is-speaking');
+    if (!aTrack) return;
+    const AC = this.root.ownerDocument?.defaultView?.AudioContext || globalThis.AudioContext;
+    if (!AC) return;
+    try {
+      this.voiceCtx ||= new AC();
+      if (this.voiceCtx.state === 'suspended') this.voiceCtx.resume().catch(() => {});
+      const src = this.voiceCtx.createMediaStreamSource(new MediaStream([aTrack]));
+      const analyser = this.voiceCtx.createAnalyser();
+      analyser.fftSize = 256;
+      src.connect(analyser);
+      const buf = new Uint8Array(analyser.fftSize);
+      const tick = setInterval(() => {
+        if (this.ended || aTrack.readyState === 'ended') { this.watchVoice(id, null); return; }
+        analyser.getByteTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i++) { const d = (buf[i] - 128) / 128; sum += d * d; }
+        const rms = Math.sqrt(sum / buf.length);
+        this.tiles.get(id)?.li.classList.toggle('is-speaking', rms > 0.025);
+      }, 120);
+      this.meters.set(id, {
+        track: aTrack,
+        stop: () => { clearInterval(tick); try { src.disconnect(); } catch { /* abaikan */ } this.tiles.get(id)?.li.classList.remove('is-speaking'); },
+      });
+    } catch { /* abaikan bila AudioContext dibatasi */ }
+  }
+  stopMeters() {
+    if (this.meters) { for (const m of this.meters.values()) m.stop(); this.meters.clear(); }
+    if (this.voiceCtx) { this.voiceCtx.close().catch(() => {}); this.voiceCtx = null; }
+  }
 
-  /** Setelah panel berpindah jendela: gambar yang berhenti diputar lagi dan obrolan kembali ke bawah. */
+  /** Setelah panel berpindah jendela: gambar dan suara diputar lagi, dan obrolan kembali ke bawah. */
   pindah() {
-    for (const [id, t] of this.tiles) if (t.video.srcObject) { if (id === this.me) t.video.play().catch(() => {}); else this.play(t.video); }
+    this.playAll();
     this.log.scrollTop = this.log.scrollHeight;
   }
 
   async media(kind) {
     const btn = kind === 'mic' ? this.micBtn : this.camBtn;
     if (!this.mesh || btn.disabled) return;
+    // Klik pengguna pada Mic/Kamera juga membuka blokir suara teman bila browser sebelumnya menahannya.
+    this.playAll();
     btn.disabled = true;
     // Satu per satu: menekan kamera saat mikrofon masih disiapkan harus tetap dijalankan, bukan hilang.
     const before = this.mediaTurn; let done; this.mediaTurn = new Promise((r) => { done = r; }); await before;

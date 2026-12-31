@@ -50,8 +50,13 @@ await s.step('satu klik membuka Netflix dan panel melayang', async () => {
   const potong = await w.evaluate(() => [...document.querySelectorAll('.layang-nav, .jam, .nb-top, .nb-form, .nb-tools, .jam .tombol')].filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > innerHeight + 1 || r.right > innerWidth + 1 || r.left < 0; }).map((e) => e.className)); assert.deepEqual(potong, [], `${width}x${height}`); }
   assert.ok(await w.evaluate(async () => { await document.fonts.ready; return [...document.fonts].some((f) => f.status === 'loaded'); }));
 });
-await s.step('chat dan kamera jalan dari panel melayang', async () => {
+await s.step('chat, mic dua arah, dan kamera jalan dari panel melayang', async () => {
   await ketikPiP(w, '.nb-form input', 'siap?'); await w.keyboard.press('Enter'); await until('pesan', () => b.$$eval('.nb-text', (l) => l.some((e) => e.textContent === 'siap?')));
+  await klikPiP(w, '.nb-tool:nth-child(1)');
+  await until('mic Ayu nyala', () => w.$eval('.nb-tool:nth-child(1)', (e) => e.getAttribute('aria-pressed') === 'true'));
+  await until('suara Ayu sampai di Budi (audio terpisah tanpa kamera)', () => b.$eval('.nb-seats li:not(.is-me) audio', (a) => !!a.srcObject?.getAudioTracks().length && !a.muted));
+  await b.click('.nb-tool:nth-child(1)');
+  await until('suara Budi sampai di Ayu (dua arah)', () => w.$eval('.nb-seats li:not(.is-me) audio', (a) => !!a.srcObject?.getAudioTracks().length && !a.muted));
   await klikPiP(w, '.nb-tool:nth-child(2)'); await until('kamera sendiri', () => w.$eval('.is-me video', (v) => !v.hidden && !v.paused && v.videoWidth > 0)); await until('kamera di Budi', () => b.$eval('.nb-seats li:not(.is-me) video', (v) => !v.hidden && v.videoWidth > 0));
 });
 await s.step('hitung mundur yang sama, lalu jam berjalan serempak', async () => {

@@ -42,7 +42,7 @@ export class Mesh extends EventTarget {
       try {
         stream = await navigator.mediaDevices.getUserMedia(want);
       } catch (err) {
-        if (err?.name === 'OverconstrainedError' || err?.name === 'NotFoundError') {
+        if (err?.name === 'OverconstrainedError' || err?.name === 'NotFoundError' || err?.name === 'TypeError') {
           stream = await navigator.mediaDevices.getUserMedia(kind === 'cam' ? { video: true } : { audio: true });
         } else {
           throw err;
@@ -80,14 +80,25 @@ export class Mesh extends EventTarget {
     // Dihitung dari arah yang disepakati, karena kejadian "track" bisa hilang saat tawaran bertabrakan.
     const sync = () => {
       if (!alive() || pc.signalingState !== 'stable') return;
-      const want = pc.getTransceivers().filter((t) => /recv/.test(t.currentDirection || '')).map((t) => t.receiver.track);
+      const want = pc.getTransceivers()
+        .filter((t) => /recv/.test(t.currentDirection || '') && t.receiver?.track && t.receiver.track.readyState !== 'ended')
+        .map((t) => t.receiver.track);
       const have = p.stream.getTracks();
       if (want.length === have.length && want.every((t) => have.includes(t))) return;
       for (const t of have) if (!want.includes(t)) p.stream.removeTrack(t);
       for (const t of want) if (!have.includes(t)) p.stream.addTrack(t);
       this.emit('stream', { id, stream: p.stream });
     };
-    pc.ontrack = sync; pc.onsignalingstatechange = sync;
+    pc.ontrack = (ev) => {
+      if (ev.track) ev.track.onunmute = sync;
+      sync();
+    };
+    pc.onsignalingstatechange = sync;
+    pc.oniceconnectionstatechange = () => {
+      if (!alive()) return;
+      if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') sync();
+      if (pc.iceConnectionState === 'failed') pc.restartIce();
+    };
     pc.onconnectionstatechange = () => {
       if (!alive()) return;
       sync();

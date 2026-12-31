@@ -50,7 +50,7 @@ const attr = (s) => s.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replace
 const terjemah = (req) => /(?:^|;\s*)googtrans=(?:\/|%2F)id(?:\/|%2F)[\w-]{2,12}(?:;|$)/i.test(req.headers.cookie || '');
 
 export function iceServers(env = process.env, now = Date.now()) {
-  const list = [{ urls: (env.STUN_URL || 'stun:stun.l.google.com:19302').split(',') }];
+  const list = [{ urls: (env.STUN_URL || 'stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302,stun:stun.cloudflare.com:3478').split(',') }];
   if (env.TURN_URL && env.TURN_SECRET) {
     const username = `${Math.floor(now / 1000) + 6 * 3600}:nonton`;
     list.push({ urls: env.TURN_URL.split(','), username, credential: createHmac('sha1', env.TURN_SECRET).update(username).digest('base64') });
