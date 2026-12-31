@@ -26,8 +26,8 @@ if (info.status !== 200) {
     show(...head, el('p', { className: 'aksi' }, el('a', { className: 'tombol', href: `/sign-in${next}`, textContent: 'Masuk untuk ikut' }), el('a', { className: 'tombol garis', href: `/sign-up${next}`, textContent: 'Buat akun' })),
       p(service.account ? `Setelah itu, kamu menonton dengan akun ${name} milikmu sendiri.` : 'Setelah itu, kamu langsung masuk ke party.'));
   } else {
-    // Di komputer, satu klik langsung membuka layanannya dengan panel party melayang di atasnya.
-    const sekali = !service.web && bisaLayang, ikut = el('a', { className: 'tombol', textContent: 'Ikut party', ...(sekali ? { href: info.video.url, target: '_blank', rel: 'noopener', onclick: async (e) => { if (ikut.ariaBusy) return e.preventDefault(); ikut.ariaBusy = 'true'; masukRuang(id, await bukaJendela()); } } : { href: `/room/${id}` }) });
+    // Di komputer, satu klik langsung membuka layanannya dengan navbar + panel party melayang di atasnya.
+    const sekali = (!service.web || !info.video.videoId) && bisaLayang, ikut = el('a', { className: 'tombol', textContent: 'Ikut party', ...(sekali ? { href: info.video.url, target: '_blank', rel: 'noopener', onclick: async (e) => { if (ikut.ariaBusy) return e.preventDefault(); ikut.ariaBusy = 'true'; masukRuang(id, await bukaJendela()); } } : { href: `/room/${id}` }) });
     show(...head, el('p', { className: 'aksi' }, ikut),
       ...(service.account ? [p(`Kamu menonton dengan akun ${name} milikmu sendiri. ${sekali ? `Situs ${name} terbuka di tab baru.` : 'Filmnya dibuka dari ruang party.'}`)] : []));
   }

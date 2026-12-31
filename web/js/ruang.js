@@ -13,7 +13,7 @@ const id = location.pathname.split('/').at(-1), here = `/room/${id}`;
 const slot = document.getElementById('pemutar'), pesan = document.getElementById('pesan'), main = document.getElementById('main');
 let panel, control, player = null, videoId = null, turn = 0, pulih = 0;
 const akar = document.getElementById('panel'); // bisa sedang berada di jendela melayang
-const bareng = new Bareng({ box: document.getElementById('bareng'), sisi: document.querySelector('.sisi'), panel: () => panel, saatMelayang: () => sisi(true) });
+const bareng = new Bareng({ box: document.getElementById('bareng'), sisi: document.querySelector('.sisi'), panel: () => panel, saatMelayang: () => sisi(true), pilihVideo: () => { bareng.tutup(); pilihan.tampil(); siapkanYouTube().catch(() => {}); sisi(false); } });
 const pilihan = new PilihVideo({ box: document.getElementById('pilihan'), boleh: () => panel.mayControl, kembali: () => { pilihan.tutup(); alat(); },
   pilih: ({ url, judul }) => { if (sekarang?.videoId && url.endsWith(`=${sekarang.videoId}`)) return pilihan.kembali(); panel.send({ t: 'video', url, title: judul }); } });
 let sekarang = null, belumDibaca = 0;
@@ -40,8 +40,9 @@ function fail(code, video) {
 function lepas() { control.detach(); player?.destroy(); player = null; videoId = null; turn++; main.hidden = true; say(); }
 async function setVideo(video) {
   sekarang = video;
-  if (serviceById(video.service)?.web && !video.videoId) { // party YouTube yang videonya belum dipilih
-    bareng.tutup(); if (pilihan.aktif) return; lepas(); pilihan.tampil(); siapkanYouTube().catch(() => {}); return sisi(false);
+  if (serviceById(video.service)?.web && !video.videoId) { // party YouTube dari beranda YouTube; pengguna tetap bisa membuka daftar video di sini
+    if (pilihan.aktif) return;
+    lepas(); bareng.tampil(video); const w = titipan.jendela; titipan.jendela = null; if (w) { bareng.siapkanBunyi(); bareng.layang(w); } return;
   }
   if (pilihan.aktif) { pilihan.tutup(); if (!player && !bareng.aktif) sisi(true); } alat();
   if (!serviceById(video.service)?.web) {

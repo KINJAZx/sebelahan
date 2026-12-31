@@ -82,7 +82,7 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
     if (!buckets.has(key)) buckets.set(key, new Bucket(size, perSec));
     return buckets.get(key).take();
   };
-  const ipOf = (req) => (env.TRUST_PROXY && (req.headers['x-forwarded-for'] || '').split(',').at(-1).trim()) || req.socket.remoteAddress || '';
+  const ipOf = (req) => (env.TRUST_PROXY && (String(req.headers['cf-connecting-ip'] || '').trim() || (req.headers['x-forwarded-for'] || '').split(',').at(-1).trim())) || req.socket.remoteAddress || '';
   const cookieOf = (req) => (new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]+)`).exec(req.headers.cookie || '') || [])[1];
   const userOf = (req) => accounts.session(cookieOf(req));
   const setCookie = (res, token) => res.setHeader('set-cookie', `${COOKIE}=${token || ''}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${token ? 30 * 86400 : 0}${secure ? '; Secure' : ''}`);

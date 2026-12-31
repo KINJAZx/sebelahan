@@ -96,6 +96,7 @@
 }
 @container panel (max-height: 430px) { .nb:has(.nb-emos:not([hidden])) .nb-seats { display: none; } }
 @container panel (max-height: 360px) { .nb-reacts { display: none; } }
+@container panel (max-height: 340px) { .nb-typing { display: none; } .nb-log { min-height: 24px; padding: 4px 12px; } .nb-tools { padding: 0 10px 4px; } .nb .nb-tool { min-height: 42px; } .nb .nb-form { padding: 4px 12px; } .nb .nb-form input { height: 42px; } .nb .nb-send { top: 5px; height: 38px; width: 38px; } .nb .nb-emobtn { top: 3px; } }
 /* HP rebah: chat dan tombol kamera tetap terjangkau, reaksi disembunyikan */
 @media (max-height: 480px) {
   .nb-top { padding: 8px 12px 6px; } .nb-title { -webkit-line-clamp: 1; } .nb-reacts, .nb-emos { display: none; } .nb-log { min-height: 36px; padding: 8px 12px 4px; } .nb-typing { height: 18px; }

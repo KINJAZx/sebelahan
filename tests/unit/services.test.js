@@ -30,6 +30,10 @@ for (const bad of ['', null, 5, 'javascript:alert(1)', 'https://evil.com/watch?v
 test('party bisa dimulai dari layanannya saja', () => {
   assert.deepEqual(openService('netflix'), { service: 'netflix', videoId: '', url: 'https://www.netflix.com/browse' });
   assert.deepEqual(openService('youtube'), { service: 'youtube', videoId: '', url: 'https://www.youtube.com/' });
+  assert.deepEqual(openService('disney'), { service: 'disney', videoId: '', url: 'https://www.disneyplus.com/home' });
   for (const x of ['apa', undefined, '__proto__']) assert.equal(openService(x), null);
-  for (const s of SERVICES) { const u = new URL(s.home); assert.equal(u.protocol, 'https:'); assert.ok(s.hosts.includes(u.hostname), s.id); }
+  for (const s of SERVICES) {
+    const u = new URL(s.home); assert.equal(u.protocol, 'https:'); assert.ok(s.hosts.includes(u.hostname), s.id);
+    if (s.login) { const l = new URL(s.login); assert.equal(l.protocol, 'https:'); assert.ok(s.hosts.includes(l.hostname), `${s.id} login`); }
+  }
 });

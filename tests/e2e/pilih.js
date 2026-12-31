@@ -9,10 +9,23 @@ const a = await tab('Ayu'), b = await tab('Budi'), foto = (p, n) => SHOT && p.sc
 const lebar = (p) => p.$eval('.sisi', (e) => e.offsetWidth), video = (p) => p.$$eval('.video', (l) => l.length), cari = async (p, t) => { await p.$eval('#cari-video', (e) => { e.value = ''; }); await p.type('#cari-video', t); await p.keyboard.press('Enter'); };
 
 await s.step('dua orang mendaftar', () => Promise.all([s.signUp(a, 'Ayu'), s.signUp(b, 'Budi')]));
-await s.step('klik YouTube langsung membuka beranda, tanpa kolom link', async () => {
-  await a.goto(`${s.origin}/start`); assert.equal(await a.$('input[type=url], #url'), null); await Promise.all([a.waitForNavigation(), a.click('#daftar-layanan li:first-child a')]); await until('daftar video', async () => await video(a) === 24);
+await s.step('klik YouTube membuka beranda YouTube + Create Party melayang, lalu bisa buka beranda video di ruang', async () => {
+  await a.goto(`${s.origin}/start`); assert.equal(await a.$('input[type=url], #url'), null);
+  const yt = br.waitForTarget((t) => t.url().includes('youtube.com') && t.browserContext() === a.browserContext());
+  const layang = br.waitForTarget((t) => t.type() === 'page' && t.url() === 'about:blank' && t.browserContext() === a.browserContext());
+  await a.click('#daftar-layanan li:first-child a'); await (await (await yt).page()).close();
+  const j = s.watch(await (await layang).page(), 'yt-layang'); await j.waitForSelector('.layang-buat'); assert.equal(await j.$eval('.layang-buat', (e) => e.textContent), 'Create Party');
+  await j.click('.layang-buat'); await j.waitForSelector('.layang-nav'); await j.waitForSelector('.nb-seats li');
+  await a.bringToFront(); await a.click('.sisi-kosong button'); await a.waitForSelector('.bareng-isi button');
+  await a.$$eval('.bareng-isi button', (l) => l.find((e) => e.textContent === 'Putar YouTube di sini').click());
+  await until('daftar video', async () => await video(a) === 24);
   assert.equal(await lebar(a), 0); assert.equal(await a.$('.panggung iframe'), null); assert.ok(!(await a.$eval('.daftar-video', (e) => e.textContent)).includes('Terlalu singkat')); assert.equal(await a.$eval('.video b', (e) => e.textContent), 'Kelinci & Kupu-kupu');
-  await b.goto(a.url().replace('/room/', '/join/')); await until('undangan', () => b.$('#undangan a.tombol')); await Promise.all([b.waitForNavigation(), b.click('#undangan a.tombol')]); await until('beranda Budi', () => video(b));
+  await b.goto(a.url().replace('/room/', '/join/')); await until('undangan', () => b.$('#undangan a.tombol'));
+  const ytB = br.waitForTarget((t) => t.url().includes('youtube.com') && t.browserContext() === b.browserContext());
+  const layangB = br.waitForTarget((t) => t.type() === 'page' && t.url() === 'about:blank' && t.browserContext() === b.browserContext());
+  await b.click('#undangan a.tombol'); await (await (await ytB).page()).close(); const jb = await (await layangB).page(); await jb.waitForSelector('.nb-seats li + li'); await jb.close();
+  await b.bringToFront(); await b.$$eval('.bareng-isi button', (l) => l.find((e) => e.textContent === 'Putar YouTube di sini').click());
+  await until('beranda Budi', () => video(b));
 });
 await s.step('jenis, tampilkan lagi, dan pencarian', async () => {
   await a.click('.pilih-kotak > .tombol'); await until('bertambah', async () => await video(a) === 48); await a.click('.pilih-jenis button:nth-child(4)'); assert.equal(await video(a), 6);

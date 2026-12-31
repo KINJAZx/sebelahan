@@ -17,7 +17,7 @@ export const SERVICES = [
     },
   },
   {
-    id: 'netflix', name: 'Netflix', home: 'https://www.netflix.com/browse', account: true,
+    id: 'netflix', name: 'Netflix', home: 'https://www.netflix.com/browse', login: 'https://www.netflix.com/login', account: true,
     hosts: ['www.netflix.com'],
     parse(u) {
       const m = u.pathname.match(/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?watch\/(\d+)/i);
@@ -25,7 +25,7 @@ export const SERVICES = [
     },
   },
   {
-    id: 'disney', name: 'Disney+', home: 'https://www.disneyplus.com/', account: true,
+    id: 'disney', name: 'Disney+', home: 'https://www.disneyplus.com/home', login: 'https://www.disneyplus.com/login', account: true,
     hosts: ['www.disneyplus.com'],
     parse(u) {
       const m = u.pathname.match(/^\/(?:[a-z]{2}-[a-z]{2}\/)?(play|video)\/([\w-]{8,64})/i);
@@ -59,7 +59,7 @@ export const SERVICES = [
     },
   },
   {
-    id: 'vidio', name: 'Vidio', home: 'https://www.vidio.com/', account: true,
+    id: 'vidio', name: 'Vidio', home: 'https://www.vidio.com/', login: 'https://www.vidio.com/users/login', account: true,
     hosts: ['www.vidio.com'],
     parse(u) {
       const m = u.pathname.match(/^\/(watch|live)\/(\d+)(-[\w-]+)?/);
