@@ -4,7 +4,7 @@
 // jadi sinyal milik sambungan lama selalu dikenali dan diabaikan.
 
 const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
-const VIDEO = { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 15, max: 24 }, facingMode: 'user' };
+const VIDEO = { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 24 } };
 
 export class Mesh extends EventTarget {
   constructor({ send, iceServers }) {
@@ -38,7 +38,17 @@ export class Mesh extends EventTarget {
     if (on) {
       if (tracks().length) return;
       if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('insecure'), { name: 'SecurityError' });
-      const [track] = (await navigator.mediaDevices.getUserMedia(want)).getTracks();
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(want);
+      } catch (err) {
+        if (err?.name === 'OverconstrainedError' || err?.name === 'NotFoundError') {
+          stream = await navigator.mediaDevices.getUserMedia(kind === 'cam' ? { video: true } : { audio: true });
+        } else {
+          throw err;
+        }
+      }
+      const [track] = stream.getTracks();
       if (tracks().length || this.dead) { track.stop(); return; }
       track.onended = () => { this.unpublish(track); this.emit('local'); };
       this.local.addTrack(track);
@@ -131,6 +141,7 @@ export class Mesh extends EventTarget {
 
 export function mediaProblem(err, kind) {
   const what = kind === 'cam' ? 'kamera' : 'mikrofon';
+  console.warn('[party] media gagal:', kind, err?.name, err?.constraint || '', err?.message || '');
   switch (err?.name) {
     case 'NotAllowedError': return `Browser memblokir ${what}. Izinkan lewat ikon di sebelah kiri kolom alamat, lalu coba lagi.`;
     case 'NotFoundError': case 'OverconstrainedError': return `${what[0].toUpperCase() + what.slice(1)} tidak ditemukan. Sambungkan dulu, lalu coba lagi.`;

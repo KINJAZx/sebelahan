@@ -65,7 +65,7 @@ if (adapter) {
       sidebarHost.id = 'sbl-sidebar-host';
       sidebarFrame = document.createElement('iframe');
       sidebarFrame.id = 'sbl-sidebar-iframe';
-      sidebarFrame.allow = 'camera; microphone; clipboard-write; autoplay';
+      sidebarFrame.allow = 'camera *; microphone *; clipboard-write *; autoplay *';
       sidebarHost.append(sidebarFrame);
       document.documentElement.append(sidebarHost);
     }
