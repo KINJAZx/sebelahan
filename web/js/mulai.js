@@ -1,5 +1,5 @@
 import { el, post } from './api.js';
-import { bisaLayang, bukaJendela, masukRuang } from './langsung.js';
+import { bisaLayang, bisaSamping, bukaJendela, bukaSamping, masukRuang } from './langsung.js';
 import { logo, petakLogo } from '/shared/logo/logo.js';
 
 const galat = document.getElementById('layanan-g'), kunci = document.getElementById('kunci'), pita = document.getElementById('pita-ekstensi');
@@ -13,16 +13,39 @@ setTimeout(cekPita, 250);
 
 async function pilih(s, petak, e) {
   if (sibuk) return e.preventDefault();
-  // Saat ekstensi terpasang: langsung alihkan ke beranda asli provider (tanpa kartu perantara, tanpa halaman ruang kosong).
+  // Saat ekstensi terpasang: langsung alihkan ke beranda asli provider (tanpa kartu perantara).
   if (adaEkstensi()) {
     e.preventDefault();
     location.assign(s.home);
     return;
   }
   sibuk = true; galat.textContent = ''; petak.setAttribute('aria-busy', 'true');
-  // Cadangan tanpa ekstensi: YouTube di ruang party, layanan lain di tabnya + sidebar melayang bila didukung browser.
-  if (s.web) e.preventDefault();
-  const jendela = !s.web && bisaLayang ? bukaJendela() : null;
+  // 1. YouTube: langsung diputar di dalam ruang party dengan sidebar bawaan web.
+  if (s.web) {
+    e.preventDefault();
+    const r = await post('/api/party', { service: s.id, locked: kunci.checked });
+    if (r.ok) return location.assign(`/room/${r.room}`);
+    sibuk = false; petak.removeAttribute('aria-busy'); if (r.status === 401) location.assign('/sign-in?next=/start'); else galat.textContent = r.error;
+    return;
+  }
+  // 2. Safari / Firefox komputer (tanpa Document PiP): buka sidebar samping 376 px di kanan + alihkan jendela utama langsung ke beranda provider!
+  if (bisaSamping()) {
+    e.preventDefault();
+    const samping = bukaSamping();
+    const r = await post('/api/party', { service: s.id, locked: kunci.checked });
+    if (r.ok) {
+      if (samping && !samping.closed) {
+        samping.location.replace(`${location.origin}/room/${r.room}?sidebar=1`);
+        location.assign(s.home);
+        return;
+      }
+      return location.assign(`/room/${r.room}`);
+    }
+    samping?.close(); sibuk = false; petak.removeAttribute('aria-busy'); if (r.status === 401) location.assign('/sign-in?next=/start'); else galat.textContent = r.error;
+    return;
+  }
+  // 3. Chrome / Edge komputer (Document PiP) atau HP: tab layanan terbuka + sidebar melayang bila didukung.
+  const jendela = bisaLayang ? bukaJendela() : null;
   const r = await post('/api/party', { service: s.id, locked: kunci.checked }), w = await jendela;
   if (r.ok) return w ? masukRuang(r.room, w) : location.assign(`/room/${r.room}`);
   w?.close(); sibuk = false; petak.removeAttribute('aria-busy'); if (r.status === 401) location.assign('/sign-in?next=/start'); else galat.textContent = r.error;

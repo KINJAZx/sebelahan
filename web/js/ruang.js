@@ -10,10 +10,11 @@ import { icon } from '/shared/panel/icons.js';
 import { serviceById } from '/shared/services.js';
 
 const id = location.pathname.split('/').at(-1), here = `/room/${id}`;
+const modeSamping = new URLSearchParams(location.search).get('sidebar') === '1';
 const slot = document.getElementById('pemutar'), pesan = document.getElementById('pesan'), main = document.getElementById('main');
 let panel, control, player = null, videoId = null, turn = 0, pulih = 0;
 const akar = document.getElementById('panel'); // bisa sedang berada di jendela melayang
-const bareng = new Bareng({ box: document.getElementById('bareng'), sisi: document.querySelector('.sisi'), panel: () => panel, saatMelayang: () => sisi(true) });
+const bareng = new Bareng({ box: document.getElementById('bareng'), sisi: document.querySelector('.sisi'), panel: () => panel, saatMelayang: () => sisi(true), modeSamping });
 const pilihan = new PilihVideo({ box: document.getElementById('pilihan'), boleh: () => panel.mayControl, kembali: () => { pilihan.tutup(); alat(); },
   pilih: ({ url, judul }) => { if (sekarang?.videoId && url.endsWith(`=${sekarang.videoId}`)) return pilihan.kembali(); panel.send({ t: 'video', url, title: judul }); } });
 let sekarang = null, belumDibaca = 0;
@@ -70,7 +71,7 @@ function atur(playback, opsi) {
 const judul = (t) => { document.title = `${t || 'Party nonton'} | ${MEREK}`; };
 function start() {
   document.body.classList.remove('usai'); clearTimeout(tunggu); bareng.tutup(); control?.destroy(); player?.destroy(); player = null; videoId = null; turn++;
-  panel = new Panel({ root: akar, server: location.origin, openLogin: () => location.assign(`/sign-in?next=${here}`), tutup: () => { sisi(false); tombolSisi.focus(); } });
+  panel = new Panel({ root: akar, server: location.origin, openLogin: () => location.assign(`/sign-in?next=${here}`), tutup: modeSamping ? null : () => { sisi(false); tombolSisi.focus(); } });
   control = new Controller({ send: (m) => panel.send(m), serverNow: () => panel.conn.serverNow(), mayControl: () => panel.mayControl, onBlocked: (on) => { main.hidden = !on; }, onDenied: () => panel.tell('Kontrol putar dikunci oleh host.') });
   panel.on('joined', (d) => { control.resetReports(); atur(d.playback, { force: true }); bareng.setPlayback(d.playback); judul(d.video.title); setVideo(d.video); })
     .on('playback', (d) => { atur(d.playback, d); bareng.setPlayback(d.playback, d); })

@@ -1,6 +1,8 @@
-// Sekali klik pada logo: tab layanan langsung terbuka, sidebar party langsung melayang di atasnya, dan halaman ini menjadi ruang partynya.
-// Jendela melayang ikut tertutup bila halamannya berpindah, jadi isinya diganti di tempat.
+// Sekali klik pada logo:
+// - Chrome/Edge komputer: tab layanan terbuka + sidebar party melayang (Document PiP) di atasnya.
+// - Safari/Firefox komputer (tanpa Document PiP): jendela sidebar samping ramping (376 px) terbuka di sisi kanan + jendela utama langsung menuju beranda layanan.
 export const bisaLayang = 'documentPictureInPicture' in window;
+export const bisaSamping = () => !bisaLayang && Math.max(window.screen?.availWidth || 0, window.innerWidth || 0) >= 900;
 export const titipan = { jendela: null };
 
 const aset = (p) => new URL(p, location.origin).href;
@@ -20,6 +22,28 @@ export async function bukaJendela() {
     const w = await window.documentPictureInPicture.requestWindow({ width: 360, height: 680 }), d = dandani(w), p = d.createElement('p');
     p.className = 'layang-tunggu'; p.textContent = 'Menyiapkan party…'; d.body.append(p); return w;
   } catch { return null; }
+}
+
+/** Alternatif untuk Safari & Firefox desktop: membuka jendela sidebar ramping di sisi kanan layar. Harus dipanggil sinkron saat klik. */
+export function bukaSamping(alamat = 'about:blank') {
+  const lebar = 376;
+  const sw = Math.max(window.screen?.availWidth || 0, window.innerWidth || 1280);
+  const sh = Math.max(window.screen?.availHeight || 0, window.innerHeight || 760);
+  const kiri = (window.screen?.availLeft || 0) + Math.max(0, sw - lebar);
+  const atas = window.screen?.availTop || 0;
+  let w = null;
+  try {
+    w = window.open(alamat, 'sebelahan-sidebar', `popup=yes,width=${lebar},height=${sh},left=${kiri},top=${atas},resizable=yes,scrollbars=no`);
+  } catch { return null; }
+  if (w && alamat === 'about:blank') {
+    try {
+      const d = dandani(w), p = d.createElement('p');
+      d.title = 'Sebelahan';
+      p.className = 'layang-tunggu'; p.textContent = 'Menyiapkan sidebar party…';
+      d.body.replaceChildren(p);
+    } catch { /* abaikan bila browser membatasi about:blank */ }
+  }
+  return w;
 }
 
 export async function masukRuang(id, jendela) {
