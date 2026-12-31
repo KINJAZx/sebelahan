@@ -2,12 +2,19 @@
 import { ClockSync } from '../sync.js';
 
 export class Connection extends EventTarget {
-  constructor(server) {
+  constructor(server, { getTicket = null } = {}) {
     super();
     this.url = new URL('/ws', server); this.url.protocol = this.url.protocol === 'https:' ? 'wss:' : 'ws:';
+    this.getTicket = getTicket;
     this.clock = new ClockSync(); this.tries = 0; this.closed = false; this.status = 'idle'; this.pings = new Map(); this.pingId = 0;
     this.onOnline = () => { if (this.status === 'retry') { clearTimeout(this.retry); this.open(); } };
     globalThis.addEventListener?.('online', this.onOnline);
+  }
+  async alamat() {
+    if (!this.getTicket) return this.url;
+    const tiket = await this.getTicket();
+    if (!tiket) return null;
+    const u = new URL(this.url); u.searchParams.set('ticket', tiket); return u;
   }
   /** first: pesan create atau join. Setelah masuk, sambung ulang memakai akun yang sama. */
   start(first) { this.entry = first; this.open(); }
@@ -16,10 +23,15 @@ export class Connection extends EventTarget {
   emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
   on(type, fn) { this.addEventListener(type, (e) => fn(e.detail)); return this; }
 
-  open() {
+  async open() {
     if (this.closed) return;
     this.setStatus(this.tries ? 'retry' : 'connecting');
-    const ws = this.ws = new WebSocket(this.url);
+    let u;
+    try { u = await this.alamat(); } catch { u = undefined; }
+    if (this.closed) return;
+    if (u === null) return this.receive({ t: 'error', code: 'auth', fatal: true, message: 'Masuk ke Sebelahan dulu.' });
+    if (!u) { this.tries++; this.setStatus('retry'); this.retry = setTimeout(() => this.open(), Math.min(15_000, 500 * 2 ** Math.min(this.tries, 5))); return; }
+    const ws = this.ws = new WebSocket(u);
     const giveUp = setTimeout(() => ws.close(), 8000);
     ws.onopen = () => {
       clearTimeout(giveUp);
@@ -42,9 +54,13 @@ export class Connection extends EventTarget {
     };
   }
   /** Server minta pindah soket (tempat server ini berjalan membatasi umur koneksi). Soket lama dipakai sampai yang baru siap. */
-  pindah() {
+  async pindah() {
     if (this.status !== 'online' || this.baru) return;
-    const ws = this.baru = new WebSocket(this.url), lama = this.ws, batal = () => { clearTimeout(batas); if (this.baru === ws) this.baru = null; ws.onclose = null; ws.close(); this.lepasTunda(); }, batas = setTimeout(batal, 8000);
+    const lama = this.ws;
+    let u;
+    try { u = await this.alamat(); } catch { u = null; }
+    if (!u || this.closed || this.ws !== lama || this.baru) return;
+    const ws = this.baru = new WebSocket(u), batal = () => { clearTimeout(batas); if (this.baru === ws) this.baru = null; ws.onclose = null; ws.close(); this.lepasTunda(); }, batas = setTimeout(batal, 8000);
     ws.onclose = batal;
     // Pesan yang dibuat selama pindah ditahan sebentar supaya tidak jatuh di antara dua soket.
     ws.onopen = () => { if (this.closed) return batal(); this.tunda = []; ws.send(JSON.stringify({ ...this.entry, lanjut: this.sesi })); };

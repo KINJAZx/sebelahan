@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sebelahan</title>
+  <link rel="stylesheet" href="sidebar.css">
+</head>
+<body>
+  <header class="sbl-nav">
+    <div class="sbl-brand" translate="no">
+      <img src="../icons/icon-48.png" alt="" width="22" height="22">
+      <span>Sebelahan</span>
+      <b id="sbl-provider"></b>
+    </div>
+    <button type="button" class="sbl-hide" id="sbl-hide" title="Sembunyikan sidebar" aria-label="Sembunyikan sidebar">×</button>
+  </header>
+  <div id="sbl-playbar" class="sbl-playbar" hidden>
+    <span id="sbl-playhint">Sinkron otomatis aktif</span>
+    <button type="button" id="sbl-unblock" hidden>Klik untuk sinkron</button>
+  </div>
+  <main id="panel"></main>
+  <script src="sidebar.js"></script>
+</body>
+</html>

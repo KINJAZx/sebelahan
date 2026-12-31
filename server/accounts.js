@@ -8,6 +8,7 @@ const derive = promisify(scrypt);
 const COST = { N: 32768, r: 8, p: 1, maxmem: 128 * 1024 * 1024 };
 const DAY = 86_400_000;
 const TTL = 30 * DAY;
+const TICKET_TTL = 45_000;
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 
 export class AccountError extends Error {
@@ -112,7 +113,7 @@ export class Accounts {
     const [p, r] = await Promise.all([hashSecret(pass), hashSecret(cleanCode(recovery))]);
     await this.rahasia(uid, p, r); return recovery;
   }
-  rahasia(uid, pass, recovery) { return this.db.tx(async (q) => { await q('UPDATE users SET pass=$1, recovery=$2 WHERE id=$3', [pass, recovery, uid]); await q('DELETE FROM sessions WHERE uid=$1', [uid]); }); }
+  rahasia(uid, pass, recovery) { return this.db.tx(async (q) => { await q('UPDATE users SET pass=$1, recovery=$2 WHERE id=$3', [pass, recovery, uid]); await q('DELETE FROM sessions WHERE uid=$1', [uid]); await q('DELETE FROM ext_tickets WHERE uid=$1', [uid]); }); }
   async updateProfile(uid, { name, seat } = {}) {
     const nick = readName(name);
     return this.view(await this.db.satu('UPDATE users SET name=$1, seat=$2 WHERE id=$3 RETURNING *', [nick, Number.isInteger(seat) && seat >= 0 && seat < 6 ? seat : 0, uid]));
@@ -138,5 +139,17 @@ export class Accounts {
     return this.view(row);
   }
   async closeSession(token) { if (typeof token === 'string') await this.db.q('DELETE FROM sessions WHERE hash=$1', [sha(token)]); }
-  sweep() { return this.db.q('DELETE FROM sessions WHERE expires_at<$1', [this.now()]); }
+  async openExtTicket(uid) {
+    const token = randomBytes(32).toString('base64url');
+    await this.db.q('INSERT INTO ext_tickets(hash,uid,expires_at) VALUES($1,$2,$3)', [sha(token), uid, this.now() + TICKET_TTL]);
+    return token;
+  }
+  async useExtTicket(token) {
+    if (typeof token !== 'string' || !/^[\w-]{43}$/.test(token)) return null;
+    const row = await this.db.satu('DELETE FROM ext_tickets WHERE hash=$1 AND expires_at>=$2 RETURNING uid', [sha(token), this.now()]);
+    if (!row) return null;
+    const user = await this.byId(row.uid);
+    return user ? this.view(user) : null;
+  }
+  async sweep() { await this.db.q('DELETE FROM sessions WHERE expires_at<$1', [this.now()]); await this.db.q('DELETE FROM ext_tickets WHERE expires_at<$1', [this.now()]); }
 }

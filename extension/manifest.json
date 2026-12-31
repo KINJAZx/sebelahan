@@ -1,0 +1,110 @@
+{
+  "manifest_version": 3,
+  "name": "Sebelahan — Nonton Bareng",
+  "short_name": "Sebelahan",
+  "version": "1.0.0",
+  "description": "Tombol Create Party dan sidebar nonton bareng langsung di Netflix, YouTube, Disney+, Hotstar, HBO Max, Prime Video, Vidio, dan Viu.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "Sebelahan",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png"
+    }
+  },
+  "permissions": [
+    "storage",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://sebelahan.com/*",
+    "https://www.sebelahan.com/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*",
+    "https://www.netflix.com/*",
+    "https://www.youtube.com/*",
+    "https://m.youtube.com/*",
+    "https://music.youtube.com/*",
+    "https://www.disneyplus.com/*",
+    "https://www.hotstar.com/*",
+    "https://www.apps.disneyplus.com/*",
+    "https://apps.disneyplus.com/*",
+    "https://play.hbomax.com/*",
+    "https://play.max.com/*",
+    "https://www.primevideo.com/*",
+    "https://www.vidio.com/*",
+    "https://www.viu.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://sebelahan.com/*",
+        "https://www.sebelahan.com/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": [
+        "content/sebelahan-site.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://www.netflix.com/*",
+        "https://www.youtube.com/*",
+        "https://m.youtube.com/*",
+        "https://music.youtube.com/*",
+        "https://www.disneyplus.com/*",
+        "https://www.hotstar.com/*",
+        "https://www.apps.disneyplus.com/*",
+        "https://apps.disneyplus.com/*",
+        "https://play.hbomax.com/*",
+        "https://play.max.com/*",
+        "https://www.primevideo.com/*",
+        "https://www.vidio.com/*",
+        "https://www.viu.com/*"
+      ],
+      "js": [
+        "content/provider-main.js"
+      ],
+      "css": [
+        "content/sidebar-dock.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "sidebar/*",
+        "bridge/netflix-main.js",
+        "icons/*"
+      ],
+      "matches": [
+        "https://www.netflix.com/*",
+        "https://www.youtube.com/*",
+        "https://m.youtube.com/*",
+        "https://music.youtube.com/*",
+        "https://www.disneyplus.com/*",
+        "https://www.hotstar.com/*",
+        "https://www.apps.disneyplus.com/*",
+        "https://apps.disneyplus.com/*",
+        "https://play.hbomax.com/*",
+        "https://play.max.com/*",
+        "https://www.primevideo.com/*",
+        "https://www.vidio.com/*",
+        "https://www.viu.com/*"
+      ]
+    }
+  ]
+}

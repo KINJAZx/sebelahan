@@ -26,9 +26,21 @@ if (info.status !== 200) {
     show(...head, el('p', { className: 'aksi' }, el('a', { className: 'tombol', href: `/sign-in${next}`, textContent: 'Masuk untuk ikut' }), el('a', { className: 'tombol garis', href: `/sign-up${next}`, textContent: 'Buat akun' })),
       p(service.account ? `Setelah itu, kamu menonton dengan akun ${name} milikmu sendiri.` : 'Setelah itu, kamu langsung masuk ke party.'));
   } else {
-    // Di komputer, satu klik langsung membuka layanannya dengan sidebar party melayang di atasnya.
-    const sekali = !service.web && bisaLayang, ikut = el('a', { className: 'tombol', textContent: 'Ikut party', ...(sekali ? { href: info.video.url, target: '_blank', rel: 'noopener', onclick: async (e) => { if (ikut.ariaBusy) return e.preventDefault(); ikut.ariaBusy = 'true'; masukRuang(id, await bukaJendela()); } } : { href: `/room/${id}` }) });
+    const extAda = () => Boolean(document.documentElement.dataset.sebelahanExt);
+    const gabungEkstensi = (e) => {
+      if (!extAda()) return false;
+      e.preventDefault();
+      window.postMessage({ type: 'SEBELAHAN_EXT_JOIN', reqId: Date.now(), room: id, url: info.video.url, service: service.id, title: info.video.title || '' }, location.origin);
+      return true;
+    };
+    // Dengan ekstensi: langsung buka film di tab provider dengan sidebar menempel otomatis. Tanpa ekstensi: pakai cadangan web.
+    const sekali = !service.web && bisaLayang, ikut = el('a', {
+      className: 'tombol', textContent: 'Ikut party',
+      ...(sekali
+        ? { href: info.video.url, target: '_blank', rel: 'noopener', onclick: async (e) => { if (gabungEkstensi(e)) return; if (ikut.ariaBusy) return e.preventDefault(); ikut.ariaBusy = 'true'; masukRuang(id, await bukaJendela()); } }
+        : { href: `/room/${id}`, onclick: (e) => { gabungEkstensi(e); } }),
+    });
     show(...head, el('p', { className: 'aksi' }, ikut),
-      ...(service.account ? [p(`Kamu menonton dengan akun ${name} milikmu sendiri. ${sekali ? `Situs ${name} terbuka di tab baru.` : 'Filmnya dibuka dari ruang party.'}`)] : []));
+      ...(service.account ? [p(`Kamu menonton dengan akun ${name} milikmu sendiri. ${extAda() ? `Film langsung terbuka di ${name} bersama sidebar Sebelahan.` : sekali ? `Situs ${name} terbuka di tab baru.` : 'Filmnya dibuka dari ruang party.'}`)] : []));
   }
 }

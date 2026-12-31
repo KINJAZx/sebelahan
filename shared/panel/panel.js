@@ -20,9 +20,9 @@ export class Panel extends EventTarget {
    * @param tutup  bila diisi, panel punya tombol untuk menutupnya
    * @param teman  false di panel contoh: tanpa menu orang dan undangan teman
    */
-  constructor({ root, server, openLogin, teman = true, tutup = null }) {
+  constructor({ root, server, openLogin, teman = true, tutup = null, getTicket = null }) {
     super();
-    Object.assign(this, { root, server, openLogin, teman, tutup }); this.hub = new Map(); this.friends = null;
+    Object.assign(this, { root, server, openLogin, teman, tutup, getTicket }); this.hub = new Map(); this.friends = null;
     this.members = new Map(); this.tiles = new Map(); this.me = null; this.room = null; this.locked = false; this.typers = new Map(); this.unread = 0;
     this.build();
   }
@@ -69,9 +69,9 @@ export class Panel extends EventTarget {
 
   async start(entry) {
     let iceServers = [];
-    try { iceServers = (await (await fetch(new URL('/api/config', this.server))).json()).iceServers; } catch { /* soket akan mencoba lagi dan menampilkan statusnya */ }
+    try { iceServers = (await (await fetch(new URL('/api/config', this.server), this.getTicket ? { headers: { 'x-sebelahan-ext': '1' } } : {})).json()).iceServers; } catch { /* soket akan mencoba lagi dan menampilkan statusnya */ }
     if (this.ended) return;
-    this.conn = new Connection(this.server);
+    this.conn = new Connection(this.server, { getTicket: this.getTicket });
     this.mesh = new Mesh({ send: (m) => this.send(m), iceServers });
     this.mesh.addEventListener('local', () => { this.send({ t: 'media', cam: this.mesh.cam, mic: this.mesh.mic }); this.paintTools(); this.paintTile(this.me); });
     this.mesh.addEventListener('stream', ({ detail }) => this.attachStream(detail.id, detail.stream));

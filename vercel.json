@@ -7,7 +7,7 @@
     "api/index.js": {
       "maxDuration": 300,
       "includeFiles": "{web,shared}/**",
-      "excludeFiles": "{data,tests,docs,scripts,node_modules/@electric-sql}/**"
+      "excludeFiles": "{data,tests,docs,scripts,extension,node_modules/@electric-sql}/**"
     }
   },
   "rewrites": [

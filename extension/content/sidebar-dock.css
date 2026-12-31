@@ -1,0 +1,168 @@
+/* Gaya tombol [Logo Sebelahan] Create Party dan sidebar docked di tab provider (terisolasi dengan prefiks sbl-) */
+.sbl-create-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 7px !important;
+  height: 38px !important;
+  padding: 0 14px 0 10px !important;
+  margin: 0 4px !important;
+  border: 1.5px solid rgba(255, 177, 200, 0.45) !important;
+  border-radius: 999px !important;
+  background: #3D0717 !important;
+  color: #FFF1F4 !important;
+  font: 700 13px/1 system-ui, -apple-system, "Segoe UI", sans-serif !important;
+  letter-spacing: -0.01em !important;
+  white-space: nowrap !important;
+  cursor: pointer !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35) !important;
+  transition: background-color 140ms ease, transform 120ms ease, border-color 140ms ease !important;
+  vertical-align: middle !important;
+  position: relative !important;
+  z-index: 20 !important;
+  box-sizing: border-box !important;
+  text-decoration: none !important;
+  flex-shrink: 0 !important;
+}
+.sbl-create-btn:hover {
+  background: #FF5C2E !important;
+  color: #1E0610 !important;
+  border-color: #FF5C2E !important;
+  transform: translateY(-1px) !important;
+}
+.sbl-create-btn:active {
+  transform: scale(0.96) !important;
+}
+.sbl-create-btn:disabled {
+  opacity: 0.7 !important;
+  cursor: progress !important;
+}
+.sbl-create-btn img {
+  width: 20px !important;
+  height: 20px !important;
+  border-radius: 5px !important;
+  display: block !important;
+  flex: none !important;
+  pointer-events: none !important;
+}
+.sbl-create-btn span {
+  pointer-events: none !important;
+  line-height: 1 !important;
+}
+/* Kartu kecil / mini hover card: sedikit lebih ramping agar pas sejajar tombol (+) */
+.sbl-create-btn.sbl-compact {
+  height: 34px !important;
+  padding: 0 11px 0 8px !important;
+  font-size: 12px !important;
+  gap: 6px !important;
+}
+.sbl-create-btn.sbl-compact img {
+  width: 18px !important;
+  height: 18px !important;
+}
+/* Jaring pengaman sudut kanan atas pada halaman pemutar jika belum masuk party */
+.sbl-corner-pill {
+  position: fixed !important;
+  top: 16px !important;
+  right: 16px !important;
+  z-index: 2147483645 !important;
+  height: 42px !important;
+  padding: 0 16px 0 11px !important;
+  font-size: 13.5px !important;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55) !important;
+}
+
+/* Sidebar Sebelahan menempel di sisi kanan tab provider */
+#sbl-sidebar-host {
+  position: fixed !important;
+  top: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 360px !important;
+  height: 100vh !important;
+  height: 100dvh !important;
+  z-index: 2147483646 !important;
+  background: #2E0713 !important;
+  border-left: 1px solid rgba(255, 177, 200, 0.22) !important;
+  box-shadow: -8px 0 32px rgba(0, 0, 0, 0.45) !important;
+  transition: transform 200ms cubic-bezier(.23, 1, .32, 1) !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+#sbl-sidebar-host.sbl-hidden {
+  transform: translateX(100%) !important;
+  pointer-events: none !important;
+}
+#sbl-sidebar-iframe {
+  width: 100% !important;
+  height: 100% !important;
+  border: 0 !important;
+  display: block !important;
+  background: #2E0713 !important;
+}
+
+/* Tombol buka ulang sidebar saat sedang disembunyikan */
+#sbl-reopen-btn {
+  position: fixed !important;
+  right: 14px !important;
+  bottom: 74px !important;
+  z-index: 2147483646 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  height: 44px !important;
+  padding: 0 14px 0 10px !important;
+  border: 1.5px solid rgba(255, 177, 200, 0.45) !important;
+  border-radius: 999px !important;
+  background: #3D0717 !important;
+  color: #FFF1F4 !important;
+  font: 700 13.5px/1 system-ui, -apple-system, "Segoe UI", sans-serif !important;
+  cursor: pointer !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5) !important;
+}
+#sbl-reopen-btn:hover {
+  background: #FF5C2E !important;
+  color: #1E0610 !important;
+  border-color: #FF5C2E !important;
+}
+#sbl-reopen-btn img {
+  width: 22px !important;
+  height: 22px !important;
+  border-radius: 6px !important;
+  display: block !important;
+}
+#sbl-reopen-btn .sbl-badge {
+  min-width: 20px !important;
+  height: 20px !important;
+  padding: 0 6px !important;
+  border-radius: 999px !important;
+  background: #FF5C2E !important;
+  color: #1E0610 !important;
+  font-size: 12px !important;
+  font-weight: 800 !important;
+  line-height: 20px !important;
+  text-align: center !important;
+}
+#sbl-reopen-btn[hidden] {
+  display: none !important;
+}
+
+/* Penyempitan halaman provider saat sidebar 360px aktif */
+html.sbl-docked {
+  width: calc(100vw - 360px) !important;
+  max-width: calc(100vw - 360px) !important;
+  overflow-x: hidden !important;
+}
+html.sbl-docked body {
+  width: 100% !important;
+  max-width: 100% !important;
+}
+/* Pemutar layar penuh di Netflix / YouTube / Disney+ / dll ikut menyesuaikan ruang kiri */
+html.sbl-docked .watch-video,
+html.sbl-docked .watch-video--player-view,
+html.sbl-docked .NFPlayer,
+html.sbl-docked #movie_player,
+html.sbl-docked ytd-app,
+html.sbl-docked [data-testid="web-player-container"] {
+  max-width: calc(100vw - 360px) !important;
+}

@@ -165,3 +165,29 @@ test('teks di dalam skrip juga berbahasa Indonesia', async () => {
     for (const [, teks] of readFileSync(new URL(d + f, akar), 'utf8').replace(/^\s*(\/\/|\/?\*).*$/gm, '').matchAll(/['`]([A-Z][^'`\n]* [^'`\n]*)['`]/g)) assert.doesNotMatch(teks, /\b(the|your|you|please|again|[a-z]+’(s|t|re|ll|ve))\b/i, `${d}${f}`);
   }
 });
+test('autentikasi ekstensi Chrome & Safari memakai tiket sekali pakai', async () => {
+  const a = await account('Ekstensi');
+  for (const extOrigin of [`chrome-extension://${'b'.repeat(32)}`, 'safari-web-extension://12345678-abcd-ef00-1234-567890abcdef']) {
+    const me = await fetch(`http://${base}/api/ext/me`, { headers: { cookie: a.cookie, origin: extOrigin, 'x-sebelahan-ext': '1' } });
+    assert.equal(me.status, 200); assert.equal(me.headers.get('access-control-allow-origin'), extOrigin); assert.equal((await me.json()).user.name, 'Ekstensi');
+    const tanpaHeader = await fetch(`http://${base}/api/ext/ticket`, { method: 'POST', headers: { cookie: a.cookie, origin: extOrigin } });
+    assert.equal(tanpaHeader.status, 403);
+    const tRes = await fetch(`http://${base}/api/ext/ticket`, { method: 'POST', headers: { cookie: a.cookie, origin: extOrigin, 'x-sebelahan-ext': '1' } });
+    assert.equal(tRes.status, 200); const { ticket } = await tRes.json(); assert.match(ticket, /^[\w-]{43}$/);
+    const pRes = await fetch(`http://${base}/api/ext/party`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: a.cookie, origin: extOrigin, 'x-sebelahan-ext': '1' }, body: JSON.stringify({ url: 'https://www.netflix.com/watch/81296027', title: 'Ayah, Aku Mau Cerita' }) });
+    assert.equal(pRes.status, 200); const { room } = await pRes.json();
+    const ws = new WebSocket(`ws://${base}/ws?ticket=${ticket}`, { headers: { origin: extOrigin } });
+    await new Promise((r, j) => { ws.on('open', r); ws.on('error', j); });
+    const joined = new Promise((r) => ws.on('message', (d) => { const m = JSON.parse(d); if (m.t === 'joined') r(m); }));
+    ws.send(JSON.stringify({ t: 'join', room }));
+    assert.equal((await joined).video.title, 'Ayah, Aku Mau Cerita');
+    ws.close();
+    // Tiket yang sudah dipakai harus hangus bila dicoba lagi.
+    const ws2 = new WebSocket(`ws://${base}/ws?ticket=${ticket}`, { headers: { origin: extOrigin } });
+    await new Promise((r, j) => { ws2.on('open', r); ws2.on('error', j); });
+    const err = new Promise((r) => ws2.on('message', (d) => { const m = JSON.parse(d); if (m.t === 'error') r(m); }));
+    ws2.send(JSON.stringify({ t: 'join', room }));
+    assert.equal((await err).code, 'auth');
+    ws2.close();
+  }
+});

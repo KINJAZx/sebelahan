@@ -36,9 +36,10 @@ export class Suite {
     catch (e) { this.failed++; console.log(`  GAGAL [${this.name}] ${name}: ${e.message}`);  }
   }
   async server({ env = {}, ...lain } = {}) { this.app = createApp({ env: { MODE_UJI: '1', STUN_URL: 'stun:127.0.0.1:1', ...env }, ambil: umpanTiruan, ...lain }); await new Promise((r) => this.app.server.listen(0, r)); this.origin = `http://localhost:${this.app.server.address().port}`; return this.origin; }
-  async browser({ map, args = [] } = {}) {
-    const b = await puppeteer.launch({ executablePath: CHROME, headless: true, protocolTimeout: 15_000, acceptInsecureCerts: true, pipe: true, defaultViewport: { width: 1280, height: 760 },
+  async browser({ map, args = [], ext } = {}) {
+    const b = await puppeteer.launch({ executablePath: CHROME, headless: true, protocolTimeout: 15_000, acceptInsecureCerts: true, pipe: true, defaultViewport: { width: 1280, height: 760 }, ...(ext ? { enableExtensions: true } : {}),
       args: [...(process.platform === 'darwin' ? ['--use-angle=metal'] : []), '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio', '--disable-features=WebRtcHideLocalIpsWithMdns', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', ...(map ? [`--host-resolver-rules=MAP * 127.0.0.1:${map}, EXCLUDE localhost`] : []), ...args] });
+    if (ext) await b.installExtension(ext);
     this.browsers.push(b); return b;
   }
   watch(page, who) {

@@ -23,7 +23,9 @@ CREATE TABLE IF NOT EXISTS hadir(uid TEXT PRIMARY KEY REFERENCES users(id) ON DE
 CREATE INDEX IF NOT EXISTS hadir_turun ON hadir(turun);
 CREATE TABLE IF NOT EXISTS undangan(uid TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, ruang TEXT NOT NULL REFERENCES ruang(id) ON DELETE CASCADE, dari TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   name TEXT NOT NULL, seat INT NOT NULL, at FLOAT8 NOT NULL, baru BOOL NOT NULL, PRIMARY KEY(uid,ruang));
-CREATE TABLE IF NOT EXISTS kiriman(id TEXT PRIMARY KEY, isi TEXT NOT NULL, at FLOAT8 NOT NULL);`;
+CREATE TABLE IF NOT EXISTS kiriman(id TEXT PRIMARY KEY, isi TEXT NOT NULL, at FLOAT8 NOT NULL);
+CREATE TABLE IF NOT EXISTS ext_tickets(hash TEXT PRIMARY KEY, uid TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at FLOAT8 NOT NULL);
+CREATE INDEX IF NOT EXISTS ext_tickets_exp ON ext_tickets(expires_at);`;
 const KANAL = 'sebelahan';
 
 export const kembar = (err) => err?.code === '23505'; // melanggar UNIQUE
@@ -44,7 +46,7 @@ export class Db {
     this.pool = new pg.Pool({ connectionString: this.url, max: 8, idleTimeoutMillis: 5000, connectionTimeoutMillis: 10_000, query_timeout: 15_000 });
     this.pool.on('error', () => {}); // sambungan yang menganggur boleh putus; berikutnya dibuka lagi
     if (this.vercel) (await import('@vercel/functions')).attachDatabasePool(this.pool);
-    if ((await this.pool.query("SELECT to_regclass('kiriman') AS ada")).rows[0].ada) return;
+    if ((await this.pool.query("SELECT to_regclass('ext_tickets') AS ada")).rows[0].ada) return;
     const c = await this.pool.connect();
     // Beberapa mesin bisa menyala bersamaan: tabelnya dibuat oleh satu mesin saja.
     try { await c.query('BEGIN'); await c.query('SELECT pg_advisory_xact_lock(7352)'); await c.query(SKEMA); await c.query('COMMIT'); } catch (err) { await c.query('ROLLBACK').catch(() => {}); throw err; } finally { c.release(); }

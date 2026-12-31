@@ -21,12 +21,12 @@ import { firebaseConfig, pemeriksaGoogle } from './google.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml',
-  '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.mp4': 'video/mp4', '.webmanifest': 'application/manifest+json',
+  '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.mp4': 'video/mp4', '.webmanifest': 'application/manifest+json', '.zip': 'application/zip',
 };
 // [alamat, berkas, wajib masuk]
 const PAGES = [
   [/^\/$/, 'index.html'], [/^\/sign-in$/, 'masuk.html'], [/^\/sign-up$/, 'daftar.html'], [/^\/reset-password$/, 'lupa-sandi.html'], [/^\/account$/, 'akun.html', true],
-  [/^\/start$/, 'mulai.html', true], [/^\/help$/, 'bantuan.html'], [/^\/privacy$/, 'privasi.html'],
+  [/^\/start$/, 'mulai.html', true], [/^\/extension$/, 'ekstensi.html'], [/^\/help$/, 'bantuan.html'], [/^\/privacy$/, 'privasi.html'],
   [/^\/friends$/, 'teman.html', true], [/^\/friend\/[a-z0-9]{12}$/, 'teman-link.html'],
   [/^\/join\/[a-z0-9]{10}$/, 'gabung.html'], [/^\/room\/[a-z0-9]{10}$/, 'ruang.html', true],
 ];
@@ -96,7 +96,40 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
     return body;
   }
 
+  const extIds = (env.EXT_IDS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const isExtOrigin = (o) => {
+    const m = typeof o === 'string' && /^(chrome-extension|safari-web-extension):\/\/([a-z0-9-]+)$/i.exec(o);
+    return !!m && (!extIds.length || extIds.includes(m[2]));
+  };
+  const corsExt = (req, res) => {
+    const o = req.headers.origin;
+    if (!isExtOrigin(o)) return false;
+    res.setHeader('access-control-allow-origin', o);
+    res.setHeader('access-control-allow-credentials', 'true');
+    res.setHeader('access-control-allow-headers', 'content-type, x-sebelahan-ext');
+    res.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
+    res.setHeader('vary', 'origin');
+    return true;
+  };
+  const postExtOk = (req) => {
+    try { if (new URL(req.headers.origin).host === req.headers.host) return true; } catch { /* cek origin ekstensi */ }
+    return req.headers['x-sebelahan-ext'] === '1' && isExtOrigin(req.headers.origin);
+  };
+
   async function post(req, res, p) {
+    if (p === '/api/ext/ticket' || p === '/api/ext/party') {
+      corsExt(req, res);
+      if (!postExtOk(req)) return json(res, 403, { error: 'origin' });
+      const user = await userOf(req);
+      if (!user) throw new AccountError(null, `Masuk ke ${MEREK} dulu.`, 401);
+      if (p === '/api/ext/ticket') {
+        if (!allow(`tiket:${user.id}`, 30, 1)) throw new AccountError(null, 'Terlalu banyak permintaan sambungan. Tunggu sebentar.', 429);
+        return json(res, 200, { ticket: await accounts.openExtTicket(user.id), user });
+      }
+      const body = await readBody(req);
+      if (!allow(`party:${user.id}`, 10, 1 / 20)) throw new AccountError(null, 'Kamu baru saja memulai banyak party. Tunggu sebentar, lalu coba lagi.', 429);
+      try { const room = await ruang.buat(user, body); return json(res, 200, { room: room.id, video: room.video }); } catch (err) { if (err instanceof PartyError) throw new AccountError('url', err.message); throw err; }
+    }
     // Permintaan yang mengubah data hanya diterima dari halaman Sebelahan sendiri.
     let same = false; try { same = new URL(req.headers.origin).host === req.headers.host; } catch { /* tanpa Origin: tolak */ }
     if (!same) return json(res, 403, { error: 'origin' });
@@ -207,8 +240,13 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
       let p;
       try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { return json(res, 400, { error: 'url' }); }
       if (firebase && PAKAI_GOOGLE.includes(p)) res.setHeader('content-security-policy', longgarkan(terjemah(req) ? CSP_TERJEMAH : CSP, izinGoogle(firebase)));
+      if (req.method === 'OPTIONS' && (p.startsWith('/api/ext/') || p === '/api/config') && corsExt(req, res)) return res.writeHead(204).end();
       if (req.method === 'POST' && p.startsWith('/api/')) return await post(req, res, p);
       if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method' });
+      if (p === '/api/ext/me') {
+        corsExt(req, res);
+        return json(res, 200, { user: await userOf(req) });
+      }
       if (p === '/api/saya') return json(res, 200, { user: await userOf(req) });
       if (p === '/api/kabar' || p === '/api/teman') {
         const user = await userOf(req);
@@ -226,7 +264,7 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
         return json(res, 200, { name: pemilik.name, seat: pemilik.seat, rel: !user ? null : user.id === pemilik.id ? 'saya' : await friends.relation(user.id, pemilik.id) });
       }
       if (p === '/api/health') return json(res, 200, { ok: true });
-      if (p === '/api/config') return json(res, 200, { iceServers: iceServers(env) });
+      if (p === '/api/config') { corsExt(req, res); return json(res, 200, { iceServers: iceServers(env) }); }
       const room = /^\/api\/ruang\/([a-z0-9]{10})$/.exec(p);
       if (room) {
         const info = await ruang.info(room[1]);
@@ -257,17 +295,19 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
     return servePage(req, res, '404.html', await userOf(req), 404);
   }
 
-  function originOk(req) {
+  function originOk(req, ticket = null) {
     const o = req.headers.origin;
     if (!o) return true;
     if (allowedOrigins.includes(o)) return true;
+    if (ticket && /^[\w-]{43}$/.test(ticket) && isExtOrigin(o)) return true;
     try { return new URL(o).host === req.headers.host; } catch { return false; }
   }
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
   server.on('upgrade', (req, socket, head) => {
     socket.on('error', () => socket.destroy());
-    if (new URL(req.url, 'http://x').pathname !== '/ws' || !originOk(req)) {
+    const u = new URL(req.url, 'http://x');
+    if (u.pathname !== '/ws' || !originOk(req, u.searchParams.get('ticket'))) {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       return;
     }
@@ -281,7 +321,15 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
 
   wss.on('connection', (ws, req) => {
     let seat = null, conn = null, uid = null, baris = Promise.resolve();
-    const cookie = cookieOf(req);
+    const cookie = cookieOf(req), tiket = new URL(req.url, 'http://x').searchParams.get('ticket');
+    let akunTiket;
+    const siapa = async () => {
+      if (tiket) {
+        if (akunTiket === undefined) akunTiket = await accounts.useExtTicket(tiket);
+        return akunTiket;
+      }
+      return accounts.session(cookie);
+    };
     ws.alive = true;
     const general = new Bucket(60, 20), signal = new Bucket(400, 60), chat = new Bucket(6, 1), entry = new Bucket(5, 0.2);
     const send = (msg) => { if (ws.readyState === 1) ws.send(JSON.stringify(msg)); };
@@ -304,11 +352,11 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
     });
     async function olah(msg) {
       try {
-        if (msg.t === 'hadir') { const user = !conn && await accounts.session(cookie); if (user) { await pos.siap(); await hadir(user); await kabar.segarkan(uid); } return; }
+        if (msg.t === 'hadir') { const user = !conn && await siapa(); if (user) { await pos.siap(); await hadir(user); await kabar.segarkan(uid); } return; }
         if (msg.t === 'create' || msg.t === 'join') {
           if (seat) return;
           if (!entry.take()) throw new PartyError('slow', 'Terlalu sering mencoba. Tunggu beberapa detik.');
-          const user = await accounts.session(cookie);
+          const user = await siapa();
           if (!user) throw new PartyError('auth', `Masuk ke ${MEREK} dulu.`);
           const id = msg.t === 'create' ? (await ruang.buat(user, msg)).id : typeof msg.room === 'string' ? msg.room : '';
           const pemandu = msg.t === 'join' && await ruang.baca(id, (room, rooms) => room && rooms.hostUid(room));

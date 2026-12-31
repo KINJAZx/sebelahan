@@ -2,6 +2,7 @@ data
 tests
 docs
 scripts
+extension
 .claude
 .env
 .env.*

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <title>Sebelahan</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; width: 320px; background: #3D0717; color: #FFF1F4; font: 500 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 16px; }
+    .top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+    .brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; font-size: 18px; color: #FFB1C8; }
+    .brand img { border-radius: 6px; }
+    .user { font-size: 13px; color: #E9C3CF; margin: 0 0 14px; }
+    .grid { list-style: none; padding: 0; margin: 0 0 14px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .grid button { height: 42px; border: 0; border-radius: 10px; background: #fff; color: #1E0610; font-weight: 700; font-size: 13px; cursor: pointer; padding: 0 10px; }
+    .grid button:hover { background: #FFF1F4; }
+    .btn { width: 100%; height: 42px; border: 0; border-radius: 10px; background: #FF5C2E; color: #1E0610; font-weight: 700; font-size: 14px; cursor: pointer; margin-bottom: 8px; }
+    .btn.alt { background: #5A1628; color: #FFF1F4; }
+    .hint { font-size: 12.5px; color: #D8B0BC; margin: 0; }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <div class="brand"><img src="../icons/icon-48.png" alt="" width="24" height="24">Sebelahan</div>
+  </div>
+  <p class="user" id="user">Memeriksa akun…</p>
+  <button type="button" class="btn" id="login" hidden>Masuk ke Sebelahan</button>
+  <ul class="grid" id="grid"></ul>
+  <button type="button" class="btn alt" id="friends" hidden>Daftar Teman</button>
+  <p class="hint">Pilih layanan di atas, lalu klik tombol <strong>Create Party</strong> di samping tombol <strong>+</strong> pada film yang mau ditonton.</p>
+  <script src="popup.js"></script>
+</body>
+</html>
