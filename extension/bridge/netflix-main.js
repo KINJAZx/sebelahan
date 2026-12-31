@@ -37,15 +37,16 @@
   }
 
   let prev = null;
+  let ignoreUntil = 0;
   function emit(forceChanged = false) {
     const s = snapshot();
     if (!s.hasApi) return;
     const now = performance.now();
     let changed = forceChanged;
-    if (!changed && prev && s.ready && prev.ready) {
+    if (!changed && now >= ignoreUntil && prev && s.ready && prev.ready && !s.loading && !prev.loading) {
       const dt = (now - prev.at) / 1000;
       const expected = prev.playing ? prev.position + dt : prev.position;
-      if (s.playing !== prev.playing || s.ended !== prev.ended || Math.abs(s.position - expected) > 0.75) {
+      if (s.playing !== prev.playing || s.ended !== prev.ended || Math.abs(s.position - expected) > 1.8) {
         changed = true;
       }
     }
@@ -54,10 +55,14 @@
   }
 
   window.addEventListener('message', (e) => {
-    if (e.source !== window || !e.data || e.data.sblNf !== 'cmd') return;
+    if (e.source !== window || !e.data) return;
+    if (e.data.sblNf === 'gesture') { ignoreUntil = 0; return; }
+    if (e.data.sblNf !== 'cmd') return;
     const { op, value } = e.data;
     const p = getCadmium();
     if (!p) return;
+    // Tahan deteksi perubahan selama perintah sinkronisasi internal sedang diterapkan Cadmium secara asinkron.
+    ignoreUntil = performance.now() + (op === 'seek' ? 2000 : 1000);
     try {
       if (op === 'play') p.play?.();
       else if (op === 'pause') p.pause?.();

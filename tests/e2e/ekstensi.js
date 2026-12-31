@@ -33,7 +33,13 @@ const WATCH_HTML = `<!doctype html><html lang="id"><head><meta charset="utf-8"><
 <body style="margin:0;background:#000;color:#fff;font-family:sans-serif">
   <div class="watch-video" style="width:100vw;height:100vh">
     <h4 data-uia="video-title">Ayah, Aku Mau Cerita</h4>
-    <video style="width:100%;height:80vh;background:#111"></video>
+    <div id="mock-controls" style="display:flex;gap:8px;padding:8px">
+      <button type="button" id="mock-pause">Jeda</button>
+      <button type="button" id="mock-play">Putar</button>
+      <button type="button" id="mock-fwd">+30d</button>
+      <button type="button" id="mock-rew">Ke 10d</button>
+    </div>
+    <video style="width:100%;height:70vh;background:#111"></video>
   </div>
   <script>
     // Tiruan API Cadmium Netflix agar jembatan MAIN world (netflix-main.js) ikut teruji penuh.
@@ -53,6 +59,10 @@ const WATCH_HTML = `<!doctype html><html lang="id"><head><meta charset="utf-8"><
       pause: () => { curMs(); playing = false; },
       seek: (ms) => { lastAt = performance.now(); posMs = Math.max(0, ms); },
     };
+    document.getElementById('mock-pause').addEventListener('click', () => player.pause());
+    document.getElementById('mock-play').addEventListener('click', () => player.play());
+    document.getElementById('mock-fwd').addEventListener('click', () => player.seek(player.getCurrentTime() + 30_000));
+    document.getElementById('mock-rew').addEventListener('click', () => player.seek(10_000));
     window.__nfMock = { player, get playing() { return playing; }, get pos() { return curMs() / 1000; } };
     window.netflix = {
       appContext: { state: { playerApp: { getAPI: () => ({ videoPlayer: { getAllPlayerSessionIds: () => ['watch-81296027'], getVideoPlayerBySessionId: () => player } }) } } },
@@ -131,28 +141,45 @@ await s.step('Budi buka link undangan -> klik Ikut party -> otomatis buka Netfli
   await until('berdua di sidebar Budi', () => fB.$('.nb-seats li + li'));
 });
 
-await s.step('jeda, maju, mundur, dan putar otomatis sinkron + notif pelaku muncul di chat', async () => {
+await s.step('mengetik & menekan sidebar atau glitch pemutar tanpa klik pengguna tidak pernah menjeda/memutar/menggeser video', async () => {
   const fA = await sidebarFrame(a);
   const fB = await sidebarFrame(bWatch);
-  // Tunggu kedua pemutar sinkron berjalan dulu
-  await sleep(1400);
-  // 1. Ayu menjeda pemutar Netflix
+  await sleep(1500);
+  // 1. Mengetik spasi + panah di sidebar dan mengklik area sidebar: video kedua orang harus tetap berputar, tanpa notif putar/jeda.
+  await fA.click('.nb-form input');
+  await fA.type('.nb-form input', 'halo teman lagi seru banget');
+  await a.keyboard.press('ArrowLeft');
+  await a.keyboard.press('Space');
+  await a.keyboard.press('Enter');
+  await until('pesan chat masuk ke Budi', () => fB.$$eval('.nb-text', (l) => l.some((e) => e.textContent.includes('halo teman'))));
+  // 2. Glitch pemutar lokal (pause/seek liar tanpa klik pengguna pada pemutar): tidak boleh disiarkan ke Budi!
   await a.evaluate(() => window.__nfMock.player.pause());
+  await sleep(1800);
+  assert.equal(await bWatch.evaluate(() => window.__nfMock.playing), true, 'Budi tidak boleh ikut terjeda oleh glitch tanpa klik pengguna');
+  assert.equal(await a.evaluate(() => window.__nfMock.playing), true, 'pemutar Ayu dipulihkan otomatis tanpa mengirim jeda palsu');
+  assert.equal(await fB.$$eval('.nb-sys', (l) => l.some((e) => /menjeda|memutar|memajukan|memundurkan/.test(e.textContent))), false, 'tidak boleh ada notif putar/jeda palsu');
+});
+
+await s.step('jeda, maju, mundur, dan putar sungguhan dari klik pemutar sinkron + notif pelaku muncul di chat', async () => {
+  const fA = await sidebarFrame(a);
+  const fB = await sidebarFrame(bWatch);
+  // 1. Ayu mengklik Jeda langsung di pemutar Netflix
+  await a.click('#mock-pause');
   await until('Budi ikut terjeda', () => bWatch.evaluate(() => !window.__nfMock.playing));
   await until('chat notif Ayu menjeda', () => fB.$$eval('.nb-sys', (l) => l.some((e) => /^Ayu menjeda video/.test(e.textContent))));
-  await sleep(1100);
-  // 2. Budi memajukan video +30 detik
-  await bWatch.evaluate(() => window.__nfMock.player.seek(window.__nfMock.player.getCurrentTime() + 30_000));
+  await sleep(1600);
+  // 2. Budi mengklik +30d langsung di pemutar Netflix
+  await bWatch.click('#mock-fwd');
   await until('Ayu ikut maju', () => a.evaluate(() => window.__nfMock.pos >= 28));
   await until('chat notif Budi memajukan', () => fA.$$eval('.nb-sys', (l) => l.some((e) => /^Budi memajukan video ke /.test(e.textContent))));
-  await sleep(1100);
-  // 3. Ayu memundurkan video ke 10 detik
-  await a.evaluate(() => window.__nfMock.player.seek(10_000));
+  await sleep(2200);
+  // 3. Ayu mengklik Ke 10d langsung di pemutar Netflix
+  await a.click('#mock-rew');
   await until('Budi ikut mundur', () => bWatch.evaluate(() => window.__nfMock.pos <= 14));
   await until('chat notif Ayu memundurkan', () => fB.$$eval('.nb-sys', (l) => l.some((e) => /^Ayu memundurkan video ke /.test(e.textContent))));
-  await sleep(1100);
-  // 4. Budi memutar video lagi
-  await bWatch.evaluate(() => window.__nfMock.player.play());
+  await sleep(2200);
+  // 4. Budi mengklik Putar langsung di pemutar Netflix
+  await bWatch.click('#mock-play');
   await until('Ayu ikut berputar', () => a.evaluate(() => window.__nfMock.playing));
   await until('chat notif Budi memutar', () => fA.$$eval('.nb-sys', (l) => l.some((e) => /^Budi memutar video/.test(e.textContent))));
 });

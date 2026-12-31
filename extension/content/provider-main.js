@@ -23,6 +23,51 @@ if (adapter) {
   let activeSidebarOrigin = '*', sidebarReady = false, fallbackTimer = 0;
   let controller = null, currentVideoId = null, lastUrl = location.href;
   let scanTimer = 0, creating = false, redirecting = false;
+  let lastPlayerGestureAt = 0, lastSidebarAt = 0;
+
+  // Hanya interaksi nyata pengguna langsung pada pemutar (klik/sentuh video atau tombol kontrol putar) yang boleh mengubah status putar party.
+  const PLAYER_KEYS = new Set([
+    'Space', 'ArrowLeft', 'ArrowRight', 'KeyK', 'KeyJ', 'KeyL', 'Enter',
+    'MediaPlayPause', 'MediaTrackNext', 'MediaTrackPrevious', 'Home', 'End',
+  ]);
+  const isSidebarOrEditable = (node) => {
+    if (!node || node.nodeType !== 1) return false;
+    if (node.closest?.('#sbl-sidebar-host, #sbl-reopen-btn, .sbl-create-btn')) return true;
+    const tag = node.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    return Boolean(node.isContentEditable || node.closest?.('[contenteditable="true"], [contenteditable=""]'));
+  };
+  const noteSidebarUse = () => {
+    lastSidebarAt = Date.now();
+    lastPlayerGestureAt = 0;
+  };
+  const notePlayerGesture = () => {
+    lastPlayerGestureAt = Date.now();
+    window.postMessage({ sblNf: 'gesture' }, '*');
+  };
+  for (const ev of ['pointerdown', 'mousedown', 'mouseup', 'click', 'touchstart']) {
+    window.addEventListener(ev, (e) => {
+      if (!e.isTrusted) return;
+      if (isSidebarOrEditable(e.target)) { noteSidebarUse(); return; }
+      notePlayerGesture();
+    }, true);
+  }
+  window.addEventListener('keydown', (e) => {
+    if (!e.isTrusted) return;
+    if (document.activeElement === sidebarFrame || isSidebarOrEditable(e.target)) { noteSidebarUse(); return; }
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && PLAYER_KEYS.has(e.code)) {
+      notePlayerGesture();
+    }
+  }, true);
+  window.addEventListener('blur', () => {
+    setTimeout(() => { if (document.activeElement === sidebarFrame) noteSidebarUse(); }, 0);
+  });
+
+  const hasPlayerGesture = () => {
+    if (document.activeElement === sidebarFrame) return false;
+    if (!lastPlayerGestureAt || lastPlayerGestureAt <= lastSidebarAt) return false;
+    return Date.now() - lastPlayerGestureAt < 2500;
+  };
 
   const postSidebar = (data) => {
     if (!sidebarFrame?.contentWindow) return;
@@ -118,9 +163,10 @@ if (adapter) {
   function ensureController() {
     if (controller) return controller;
     controller = new Controller({
-      send: (msg) => postSidebar({ action: 'send', msg }),
+      send: (msg) => postSidebar({ action: 'send', msg, userGesture: msg?.t === 'play' ? true : undefined }),
       serverNow: () => Date.now() + serverOffset,
       mayControl: () => mayControl,
+      allowUserAction: () => hasPlayerGesture(),
       onBlocked: (on) => postSidebar({ action: 'blocked', on }),
       onDenied: () => postSidebar({ action: 'tell', text: 'Kontrol putar dikunci oleh host.' }),
     });
@@ -363,6 +409,8 @@ if (adapter) {
     if (m.action === 'ready') {
       sidebarReady = true;
       clearTimeout(fallbackTimer);
+    } else if (m.action === 'sidebarInteract') {
+      noteSidebarUse();
     } else if (m.action === 'reqTicket') {
       const r = await sendMsg({ type: 'GET_TICKET', server: activeState?.server || DEFAULT_SERVER });
       postSidebar({ action: 'resTicket', reqId: m.reqId, ticket: r.ok ? r.ticket : null });

@@ -6,14 +6,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const live = [];
 after(() => { for (const c of live.splice(0)) c.destroy(); });
 /** Pemutar tiruan yang waktunya berjalan sungguhan. */
-function rig({ settle = 100, playing = false, position = 0, may = () => true, blockPlay = false } = {}) {
+function rig({ settle = 100, playing = false, position = 0, may = () => true, allow = () => true, blockPlay = false } = {}) {
   let on = playing, pos = position, at = Date.now(), fn = () => {}; const sent = []; const f = { stalled: false, ad: false, source: 'x', blockPlay };
   const where = () => pos + (on ? (Date.now() - at) / 1000 : 0);
   const set = (o, p) => { pos = p; on = o; at = Date.now(); fn(); };
   const adapter = { canRate: false, settle, listen: (g) => { fn = g; return () => { fn = () => {}; }; }, rate() {}, read: () => ({ unsure: !!f.unsure, ready: true, playing: on, position: where(), duration: 1000, live: false, ended: false, ...f }),
     play: () => (f.blockPlay ? Promise.reject(Object.assign(new Error(), { name: 'NotAllowedError' })) : (set(true, where()), Promise.resolve())), pause: () => set(false, where()), seek: (s) => set(on, s) };
   let blocked = false;
-  const c = new Controller({ send: (m) => sent.push(m), serverNow: () => Date.now(), mayControl: may, onBlocked: (b) => { blocked = b; } });
+  const c = new Controller({ send: (m) => sent.push(m), serverNow: () => Date.now(), mayControl: may, allowUserAction: allow, onBlocked: (b) => { blocked = b; } });
   live.push(c);
   const pb = (rev, playing, position) => ({ rev, playing, position, at: Date.now(), hold: false });
   return { c, adapter, sent, f, pb, user: { play: () => set(true, where()), pause: () => set(false, where()), seek: (s) => set(on, s) }, get on() { return on; }, get pos() { return where(); }, get blocked() { return blocked; }, plays: () => sent.filter((m) => m.t === 'play') };
@@ -78,5 +78,18 @@ test('pemutar yang waktunya bergeser: geseran yang meleset diulang, tidak disiar
 test('selisih yang belum dikoreksi tidak dikira geseran', async () => {
   const r = rig(); r.adapter.canRate = true; r.c.setPlayback(r.pb(1, true, 50)); r.c.attach(r.adapter, 'v'); await sleep(200); r.c.playback = { ...r.c.playback, position: 51.6 }; await sleep(1100);
   r.user.play(); await sleep(250); assert.equal(r.plays().length, 0); r.user.seek(80); await sleep(250); assert.equal(r.plays().length, 1);
+});
+test('tanpa interaksi nyata pada pemutar, jeda atau geser liar tidak disiarkan dan pemutar dipulihkan', async () => {
+  let boleh = false;
+  const r = rig({ allow: () => boleh }); r.c.setPlayback(r.pb(1, true, 50)); r.c.attach(r.adapter, 'v'); await sleep(250);
+  r.user.pause(); await sleep(250);
+  assert.equal(r.plays().length, 0, 'jeda tanpa klik/tombol pemutar tidak boleh disiarkan');
+  assert.equal(r.on, true, 'pemutar otomatis tetap berjalan mengikuti party');
+  r.user.seek(10); await sleep(250);
+  assert.equal(r.plays().length, 0, 'geser liar tanpa interaksi tidak boleh disiarkan');
+  boleh = true;
+  r.user.pause(); await sleep(250);
+  assert.equal(r.plays().length, 1, 'jeda sungguhan dari pengguna tetap disiarkan');
+  assert.equal(r.plays()[0].playing, false);
 });
 });

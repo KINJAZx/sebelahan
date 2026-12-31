@@ -224,5 +224,5 @@ test('autentikasi ekstensi Chrome & Safari memakai tiket sekali pakai', async ()
   assert.match(pop.headers.get('content-security-policy'), /frame-ancestors [^;]*safari-web-extension:\/\/\*/);
   const ver = await fetch(`http://${base}/api/ext/version`);
   assert.equal(ver.status, 200);
-  assert.equal((await ver.json()).version, '1.1.0');
+  assert.equal((await ver.json()).version, '1.1.1');
 });

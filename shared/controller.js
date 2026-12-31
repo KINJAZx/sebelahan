@@ -16,8 +16,8 @@ import { decide, isUserAction, LIMITS, targetPosition } from './sync.js';
 const CATCH_UP = { ...LIMITS, hard: 0.5 };
 
 export class Controller {
-  constructor({ send, serverNow, mayControl, onBlocked = () => {}, onDenied = () => {}, onState = () => {} }) {
-    Object.assign(this, { send, serverNow, mayControl, onBlocked, onDenied, onState });
+  constructor({ send, serverNow, mayControl, allowUserAction = () => true, onBlocked = () => {}, onDenied = () => {}, onState = () => {} }) {
+    Object.assign(this, { send, serverNow, mayControl, allowUserAction, onBlocked, onDenied, onState });
     this.adapter = null; this.playback = null; this.videoId = null;
     this.synced = false; this.blocked = false; this.owed = false; this.quietUntil = 0; this.lastSeek = 0; this.seeks = 0; this.drift = 0;
     this.stalledSince = 0; this.saidBuffering = false; this.saidAd = false; this.evalTimer = 0;
@@ -100,6 +100,10 @@ export class Controller {
     const late = this.echo; if (late && Date.now() >= late.until) this.echo = null;
     else if (late && local.playing === late.playing) { this.echo = null; return this.apply(local); }
     if (!isUserAction({ playback: this.playback, now, local, drift: this.drift })) return;
+    // Tersendat/buffering saat status putar sama bukan aksi geser pengguna.
+    if (local.stalled && local.playing === this.playback.playing) return;
+    // Hanya siarkan bila benar-benar ada interaksi pengguna pada pemutar (bukan ketikan/klik sidebar atau glitch pemutar).
+    if (!this.allowUserAction(local)) return this.apply(local);
     if (!this.mayControl()) { this.onDenied(); return this.apply(local); }
     // Anggap berlaku sekarang juga supaya pemutar tidak ditarik balik sambil menunggu server.
     this.playback = { ...this.playback, playing: local.playing, position: local.position, at: now, hold: false };
@@ -132,10 +136,11 @@ export class Controller {
     this.owed = false;
     // Yang sedang tersendat tetap mencoba memutar supaya datanya termuat.
     const playback = this.playback.hold && this.saidBuffering ? { ...this.playback, hold: false, playing: true, at: this.serverNow() } : this.playback;
-    const d = decide({ playback, now: this.serverNow(), local, canRate: this.adapter.canRate, limits: this.synced ? LIMITS : CATCH_UP });
+    const limits = this.synced ? (this.adapter.driftHard ? { ...LIMITS, hard: this.adapter.driftHard } : LIMITS) : CATCH_UP;
+    const d = decide({ playback, now: this.serverNow(), local, canRate: this.adapter.canRate, limits });
     const again = this.missed(local);
     let acted = false; this.drift = d.drift;
-    if (d.seek !== null) {
+    if (d.seek !== null && !(local.stalled && playback.playing)) {
       const small = Math.abs(d.drift) < 5;
       if (!this.synced || again || !small || nowMs - this.lastSeek > 5000 || !playback.playing) { this.adapter.seek(d.seek); this.lastSeek = nowMs; this.seeks++; this.drift = 0; acted = true; }
     }

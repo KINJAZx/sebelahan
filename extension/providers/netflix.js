@@ -127,9 +127,10 @@ export const netflixAdapter = {
     let everPlayed = false;
     return {
       get canRate() { return !cadmium.hasApi; },
-      settle: 500,
-      verify: false,
-      lagging: false,
+      settle: 1400,
+      verify: true,
+      lagging: true,
+      driftHard: 2.5,
       read() {
         if (cadmium.hasApi && cadmium.ready) {
           if (cadmium.playing || cadmium.position > 0) everPlayed = true;
@@ -165,7 +166,8 @@ export const netflixAdapter = {
         if (!cadmium.hasApi) html5.rate(r);
       },
       listen(fn) {
-        const stopHtml = html5.listen(fn);
+        // Saat Cadmium aktif, abaikan event mentah <video> MSE/DRM agar buffering internal tidak memicu jeda/geser palsu.
+        const stopHtml = html5.listen(() => { if (!cadmium.hasApi) fn(); });
         nfListeners.add(fn);
         return () => { stopHtml(); nfListeners.delete(fn); };
       },

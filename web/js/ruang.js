@@ -17,7 +17,8 @@ const akar = document.getElementById('panel'); // bisa sedang berada di jendela 
 const bareng = new Bareng({ box: document.getElementById('bareng'), sisi: document.querySelector('.sisi'), panel: () => panel, saatMelayang: () => sisi(true), modeSamping });
 const pilihan = new PilihVideo({ box: document.getElementById('pilihan'), boleh: () => panel.mayControl, kembali: () => { pilihan.tutup(); alat(); },
   pilih: ({ url, judul }) => { if (sekarang?.videoId && url.endsWith(`=${sekarang.videoId}`)) return pilihan.kembali(); panel.send({ t: 'video', url, title: judul }); } });
-let sekarang = null, belumDibaca = 0;
+let sekarang = null, belumDibaca = 0, lastPanelAt = 0;
+for (const ev of ['pointerdown', 'keydown', 'input', 'focusin']) akar.addEventListener(ev, () => { lastPanelAt = Date.now(); }, true);
 
 // Panel party bisa ditutup supaya filmnya memakai seluruh layar. Pesan yang masuk selama itu dihitung di tombolnya.
 const angka = el('b', { hidden: true }), tombolSisi = el('button', { type: 'button', className: 'buka-sisi', onclick: () => { sisi(true); panel.tutupBtn.focus(); } }, icon('chat'), el('span', { textContent: 'Buka panel' }), angka);
@@ -84,7 +85,7 @@ function start() {
   clearInterval(jagaSamping); jagaSamping = null;
   document.body.classList.remove('usai'); clearTimeout(tunggu); bareng.tutup(); control?.destroy(); player?.destroy(); player = null; videoId = null; turn++;
   panel = new Panel({ root: akar, server: location.origin, openLogin: () => location.assign(`/sign-in?next=${here}`), tutup: modeSamping ? null : () => { sisi(false); tombolSisi.focus(); } });
-  control = new Controller({ send: (m) => panel.send(m), serverNow: () => panel.conn.serverNow(), mayControl: () => panel.mayControl, onBlocked: (on) => { main.hidden = !on; }, onDenied: () => panel.tell('Kontrol putar dikunci oleh host.') });
+  control = new Controller({ send: (m) => panel.send(m), serverNow: () => panel.conn.serverNow(), mayControl: () => panel.mayControl, allowUserAction: () => !akar.contains(document.activeElement) && Date.now() - lastPanelAt > 800, onBlocked: (on) => { main.hidden = !on; }, onDenied: () => panel.tell('Kontrol putar dikunci oleh host.') });
   if (!modeSamping && titipan.samping && !titipan.samping.closed) {
     panel.ended = true; panel.endReason = 'samping'; document.body.classList.add('usai');
     panel.showCover('Sidebar party terbuka di jendela samping', 'Tutup jendela samping atau tekan tombol di bawah untuk kembali ke tab ini.', 'Pindah ke sini', () => { titipan.samping?.close(); titipan.samping = null; start(); });

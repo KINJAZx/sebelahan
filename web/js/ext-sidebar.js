@@ -20,6 +20,17 @@ const postHost = (data) => window.parent.postMessage({ sbl: 'sidebar', ...data }
 hideBtn.addEventListener('click', () => postHost({ action: 'hide' }));
 unblockBtn.addEventListener('click', () => postHost({ action: 'unblock' }));
 
+// Beri tahu halaman induk setiap kali pengguna mengetik/mengklik sidebar agar tidak pernah memicu jeda/putar/geser otomatis.
+let lastSidebarAt = 0, lastPingAt = 0;
+const noteSidebar = () => {
+  const now = Date.now();
+  lastSidebarAt = now;
+  if (now - lastPingAt > 150) { lastPingAt = now; postHost({ action: 'sidebarInteract' }); }
+};
+for (const ev of ['pointerdown', 'mousedown', 'keydown', 'input', 'focusin']) {
+  document.addEventListener(ev, noteSidebar, true);
+}
+
 const pendingTickets = new Map();
 let reqSeq = 0;
 
@@ -102,7 +113,11 @@ window.addEventListener('message', (e) => {
     fn(m.ticket || null);
     return;
   }
-  if (m.action === 'send' && panel) panel.send(m.msg);
+  if (m.action === 'send' && panel) {
+    // Pengaman ekstra untuk ekstensi lama (v1.1.0): jangan siarkan play/pause/seek bila pengguna sedang fokus/mengetik di sidebar.
+    if (m.msg?.t === 'play' && !m.userGesture && (document.hasFocus() || Date.now() - lastSidebarAt < 1800)) return;
+    panel.send(m.msg);
+  }
   else if (m.action === 'tell' && panel) panel.tell(m.text);
   else if (m.action === 'blocked') {
     playbar.hidden = !m.on;

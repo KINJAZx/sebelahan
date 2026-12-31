@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Sebelahan — Nonton Bareng",
   "short_name": "Sebelahan",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Tombol Create Party dan sidebar nonton bareng langsung di Netflix, YouTube, Disney+, Hotstar, HBO Max, Prime Video, Vidio, dan Viu.",
   "icons": {
     "16": "icons/icon-16.png",

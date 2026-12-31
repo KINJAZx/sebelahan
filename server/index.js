@@ -45,7 +45,7 @@ const G = 'https://translate.google.com https://translate.googleapis.com https:/
 };
 const longgarkan = (csp, izin) => csp.split('; ').map((d) => (izin[d.split(' ')[0]] ? `${d} ${izin[d.split(' ')[0]]}` : d)).join('; ');
 const CSP_TERJEMAH = longgarkan(CSP.replace("frame-ancestors 'none'", "frame-ancestors 'self'"), LONGGAR);
-const EXT_VERSION = '1.1.0';
+const EXT_VERSION = '1.1.1';
 const EXT_PROVIDERS = [
   'https://www.netflix.com', 'https://www.youtube.com', 'https://m.youtube.com', 'https://music.youtube.com',
   'https://www.disneyplus.com', 'https://www.hotstar.com', 'https://www.apps.disneyplus.com', 'https://apps.disneyplus.com',
