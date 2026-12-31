@@ -5,7 +5,7 @@ import { openService, resolveVideo } from '../shared/services.js';
 import { targetPosition } from '../shared/sync.js';
 
 export const RULES = {
-  maxMembers: 30, maxMedia: 8, maxRooms: 5000, chatKeep: 100, chatLen: 500, nameLen: 24,
+  maxMembers: 5, maxMedia: 5, maxRooms: 5000, chatKeep: 100, chatLen: 500, nameLen: 24,
   aba: 5000, holdMax: 10_000, holdCooldown: 30_000, grace: 15_000, emptyTtl: 30 * 60_000,
 };
 const SALAH_LINK = 'Link itu tidak didukung. Salin alamat video dari salah satu layanan yang didukung.';

@@ -171,26 +171,31 @@ export class Panel extends EventTarget {
     if (!m) return;
     let t = this.tiles.get(id);
     if (!t) {
-      const video = el('video', { autoplay: true, playsInline: true, muted: true, hidden: true });
-      // Tampilkan video hanya setelah bingkai asli masuk (videoWidth > 0) supaya avatar tidak berubah jadi kotak hitam saat WebRTC menyambung.
+      // JANGAN pakai attribute `hidden` (display:none) pada <video> karena Safari WebKit menghentikan decoding WebRTC pada video tersembunyi.
+      const video = el('video', { autoplay: true, playsInline: true, muted: true });
       const onFrame = () => this.paintTile(id);
-      video.addEventListener('loadeddata', onFrame);
-      video.addEventListener('playing', onFrame);
-      video.addEventListener('resize', onFrame);
-      // Audio terpisah dari <video hidden> supaya Safari WebKit tetap memutar suara teman meski kameranya mati.
+      for (const ev of ['loadedmetadata', 'loadeddata', 'canplay', 'playing', 'resize']) video.addEventListener(ev, onFrame);
+      // Audio terpisah dari <video> supaya Safari WebKit tetap memutar suara teman baik saat kamera menyala maupun mati.
       const audio = el('audio', { autoplay: true, playsInline: true });
-      const art = el('div', { className: 'nb-art' }), name = el('span', { className: 'nb-name', asli: true }), flag = el('span', { className: 'nb-flag' }), mic = el('span', { className: 'nb-mic' });
-      const li = el('li', { data: { id } }, el('div', { className: 'nb-frame' }, art, video, mic), audio, name, flag);
+      const art = el('div', { className: 'nb-art' }), name = el('span', { className: 'nb-name', asli: true }), flag = el('span', { className: 'nb-flag' });
+      const camBadge = el('span', { className: 'nb-badge nb-cam' }), micBadge = el('span', { className: 'nb-badge nb-mic' });
+      const badges = el('div', { className: 'nb-badges' }, camBadge, micBadge);
+      const li = el('li', { data: { id } }, el('div', { className: 'nb-frame' }, art, video, badges), audio, name, flag);
       const menu = el('button', { type: 'button', className: 'nb-orang', hidden: true, onclick: () => this.openPerson(id) }); li.firstElementChild.append(menu);
-      t = { li, video, audio, art, name, flag, mic, menu }; this.tiles.set(id, t); this.seats.append(li);
+      t = { li, video, audio, art, name, flag, cam: camBadge, mic: micBadge, menu }; this.tiles.set(id, t); this.seats.append(li);
     }
-    const mine = id === this.me, cam = mine ? !!this.mesh?.cam : m.cam, mic = mine ? !!this.mesh?.mic : m.mic;
+    const mine = id === this.me, cam = mine ? !!this.mesh?.cam : !!m.cam, mic = mine ? !!this.mesh?.mic : !!m.mic;
     if (t.seat !== m.seat) { t.art.replaceChildren(seat(m.seat)); t.seat = m.seat; }
     t.name.textContent = mine ? 'Kamu' : m.name; t.name.translate = mine;
     t.flag.textContent = !m.online ? 'Offline' : m.ad ? 'Menonton iklan' : m.buffering ? 'Memuat' : m.host ? 'Host' : '';
     t.menu.hidden = mine || !this.teman; t.menu.setAttribute('aria-label', `Pilihan untuk ${m.name}`);
     t.li.classList.toggle('is-off', !m.online);
-    t.mic.replaceChildren(...(mic ? [icon('mic')] : [])); t.mic.title = mic ? 'Mikrofon menyala' : '';
+    t.cam.dataset.on = String(cam);
+    t.cam.replaceChildren(icon(cam ? 'cam' : 'camOff'));
+    t.cam.title = cam ? 'Kamera menyala' : 'Kamera mati';
+    t.mic.dataset.on = String(mic);
+    t.mic.replaceChildren(icon(mic ? 'mic' : 'micOff'));
+    t.mic.title = mic ? 'Mikrofon menyala' : 'Mikrofon mati';
     if (mine) {
       t.video.muted = true; t.audio.muted = true;
       const vTracks = cam ? this.mesh.local.getVideoTracks() : [];
@@ -199,23 +204,31 @@ export class Panel extends EventTarget {
       if (vTracks.length) t.video.play().catch(() => {});
       t.li.classList.add('is-me');
       this.watchVoice(id, mic ? this.mesh.local : null);
+    } else if (!cam && t.video.srcObject) {
+      // Saat teman mematikan kamera, segera tampilkan avatar lagi tanpa sisa bingkai beku.
+      t.video.srcObject = null;
     }
-    const hasFrames = !!t.video.srcObject?.getVideoTracks().length && (t.video.videoWidth > 0 || t.video.readyState >= 2);
-    t.video.hidden = !cam || !hasFrames;
+    const hasTrack = Boolean(t.video.srcObject?.getVideoTracks().some((tr) => tr.readyState !== 'ended'));
+    const hasFrames = hasTrack && (t.video.videoWidth > 0 || t.video.readyState >= 2);
+    t.video.classList.toggle('is-live', cam && hasFrames);
+    t.li.classList.toggle('has-cam', cam && hasFrames);
+    if (!mic) t.li.classList.remove('is-speaking');
     this.susun();
   }
-  /** Lebar petak mengikuti jumlah orang, supaya tidak ada yang terpotong. */
+  /** Ukuran petak adaptif untuk 1 sampai 5 orang supaya proporsional (tidak kebesaran) dan semua kamera terlihat bersama. */
   susun() {
-    const n = this.tiles.size, cams = [...this.tiles.values()].filter((x) => !x.video.hidden).length, s = this.seats;
-    s.dataset.cams = String(cams); s.dataset.susun = n <= 4 ? 'satu' : n <= 8 ? 'dua' : 'geser';
-    s.style.setProperty('--kolom', String(cams ? Math.min(4, Math.max(2, n)) : 4)); s.toggleAttribute('data-lebar', cams > 0 && n <= 3);
+    const n = this.tiles.size, cams = [...this.tiles.values()].filter((x) => x.video.classList.contains('is-live')).length, s = this.seats;
+    s.dataset.count = String(Math.min(5, Math.max(1, n)));
+    s.dataset.cams = String(cams);
+    s.dataset.susun = n <= 3 ? 'satu' : 'dua';
+    s.toggleAttribute('data-lebar', cams > 0);
   }
   dropTile(id) { this.watchVoice(id, null); const t = this.tiles.get(id); if (t) { t.video.srcObject = null; t.audio.srcObject = null; t.li.remove(); this.tiles.delete(id); this.susun(); } if (this.sheetKind === id) this.closeSheet(); }
   attachStream(id, stream) {
     const t = this.tiles.get(id);
     if (!t) return;
-    const vTracks = stream ? stream.getVideoTracks() : [];
-    const aTracks = stream ? stream.getAudioTracks() : [];
+    const vTracks = stream ? stream.getVideoTracks().filter((tr) => tr.readyState !== 'ended') : [];
+    const aTracks = stream ? stream.getAudioTracks().filter((tr) => tr.readyState !== 'ended') : [];
     const curV = t.video.srcObject?.getVideoTracks()?.[0] || null;
     if (curV !== (vTracks[0] || null)) t.video.srcObject = vTracks.length ? new MediaStream(vTracks) : null;
     if (vTracks.length) { t.video.muted = true; t.video.play().catch(() => {}); }
@@ -248,7 +261,7 @@ export class Panel extends EventTarget {
       if (t.audio.srcObject) this.playAudio(t.audio);
     }
   }
-  /** Indikator cincin hijau lembut saat mikrofon menangkap suara agar pengguna yakin suaranya masuk. */
+  /** Lampu border hijau menyala saat berbicara: lokal via AudioContext, jarak jauh via WebRTC stats (aman untuk <audio> Safari). */
   watchVoice(id, stream) {
     this.meters ||= new Map();
     const aTrack = stream?.getAudioTracks?.()[0] || null;
@@ -258,6 +271,30 @@ export class Panel extends EventTarget {
     const tile = this.tiles.get(id);
     tile?.li.classList.remove('is-speaking');
     if (!aTrack) return;
+
+    let holdUntil = 0;
+    const setTalk = (loud) => {
+      const now = Date.now();
+      if (loud) holdUntil = now + 320;
+      const m = this.members.get(id);
+      const micOn = id === this.me ? !!this.mesh?.mic : !!m?.mic;
+      this.tiles.get(id)?.li.classList.toggle('is-speaking', micOn && now < holdUntil);
+    };
+
+    if (id !== this.me) {
+      // Jarak jauh: JANGAN gunakan AudioContext.createMediaStreamSource pada remote track agar Safari WebKit tidak membisukan <audio>.
+      const tick = setInterval(async () => {
+        if (this.ended || aTrack.readyState === 'ended') { this.watchVoice(id, null); return; }
+        const lvl = await this.mesh?.getRemoteAudioLevel?.(id);
+        setTalk((lvl || 0) > 0.012);
+      }, 140);
+      this.meters.set(id, {
+        track: aTrack,
+        stop: () => { clearInterval(tick); this.tiles.get(id)?.li.classList.remove('is-speaking'); },
+      });
+      return;
+    }
+
     const AC = this.root.ownerDocument?.defaultView?.AudioContext || globalThis.AudioContext;
     if (!AC) return;
     try {
@@ -273,8 +310,7 @@ export class Panel extends EventTarget {
         analyser.getByteTimeDomainData(buf);
         let sum = 0;
         for (let i = 0; i < buf.length; i++) { const d = (buf[i] - 128) / 128; sum += d * d; }
-        const rms = Math.sqrt(sum / buf.length);
-        this.tiles.get(id)?.li.classList.toggle('is-speaking', rms > 0.025);
+        setTalk(Math.sqrt(sum / buf.length) > 0.018);
       }, 120);
       this.meters.set(id, {
         track: aTrack,

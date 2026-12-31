@@ -19,21 +19,33 @@
 .nb .nb-copy { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; flex: none; border-radius: 10px; background: var(--petromaks); color: var(--tinta); } .nb .nb-copy:hover { background: #C6E0FF; }
 .nb .nb-copy.is-wait, .nb .nb-ajak.is-wait { opacity: .45; }
 
-/* Sampai empat orang: satu baris pas. Lima sampai delapan: dua baris pas. Lebih dari itu, atau panel pendek: digeser ke samping. */
-.nb .nb-seats { list-style: none; flex: none; display: grid; grid-template-columns: repeat(var(--kolom, 4), minmax(0, 1fr)); gap: 10px 8px; padding: 10px 14px 12px; overflow: auto hidden; scrollbar-width: thin; scrollbar-color: #6B2B3C transparent; }
-.nb .nb-seats[data-susun="geser"] { grid-template-columns: none; grid-template-rows: repeat(2, auto); grid-auto-flow: column; grid-auto-columns: 22%; }
-.nb-seats li { position: relative; min-width: 0; text-align: start; }
-.nb-seats audio { position: absolute; width: 0; height: 0; opacity: 0; pointer-events: none; }
-.nb-frame { position: relative; aspect-ratio: 1; overflow: hidden; border-radius: 12px; background: var(--dalam); box-shadow: inset 0 0 0 1px rgb(255 177 200 / .14); transition: box-shadow 140ms ease; } .nb-seats[data-lebar] .nb-frame { aspect-ratio: 4/3; }
-.nb-seats li.is-speaking .nb-frame { box-shadow: 0 0 0 2.5px #7BD88F, 0 0 14px rgb(123 216 143 / .28); }
-.nb-seats li.is-speaking .nb-mic svg { background: #7BD88F; }
+/* Tata letak adaptif untuk 1–5 orang: ukuran petak selalu proporsional (tidak kebesaran) dan semua kamera terlihat sekaligus. */
+.nb .nb-seats { list-style: none; flex: none; display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 10px 8px; padding: 10px 14px 12px; overflow: auto hidden; scrollbar-width: thin; scrollbar-color: #6B2B3C transparent; }
+.nb .nb-seats li { position: relative; min-width: 0; text-align: start; flex: 0 0 var(--tile-w, 102px); width: var(--tile-w, 102px); }
+.nb .nb-seats:where([data-count="1"]) { --tile-w: 112px; }
+.nb .nb-seats:where([data-count="1"][data-lebar]) { --tile-w: 136px; }
+.nb .nb-seats:where([data-count="2"]) { --tile-w: min(calc(50% - 4px), 132px); }
+.nb .nb-seats:where([data-count="2"][data-lebar]) { --tile-w: min(calc(50% - 4px), 146px); }
+.nb .nb-seats:where([data-count="3"]) { --tile-w: min(calc(33.333% - 6px), 104px); }
+.nb .nb-seats:where([data-count="4"]) { --tile-w: min(calc(25% - 6px), 80px); }
+.nb .nb-seats:where([data-count="4"][data-lebar]) { --tile-w: min(calc(50% - 4px), 126px); }
+.nb .nb-seats:where([data-count="5"]) { --tile-w: min(calc(33.333% - 6px), 102px); }
+.nb-seats audio { position: fixed; left: -9999px; width: 1px; height: 1px; pointer-events: none; }
+.nb-frame { position: relative; aspect-ratio: 1; overflow: hidden; border-radius: 12px; background: var(--dalam); border: 2px solid rgb(255 177 200 / .14); transition: border-color 140ms ease, box-shadow 140ms ease; }
+.nb-seats[data-lebar] .nb-frame { aspect-ratio: 4/3; }
+.nb-seats li.is-speaking .nb-frame { border-color: #22C55E; box-shadow: 0 0 0 2.5px #22C55E, 0 0 18px rgb(34 197 94 / .65); }
 .nb-art, .nb-art svg { width: 100%; height: 100%; display: block; overflow: visible; }
-.nb-frame video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: var(--dalam); }
+.nb-frame video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: var(--dalam); opacity: 0; pointer-events: none; transition: opacity 160ms ease; }
+.nb-frame video.is-live { opacity: 1; }
 .nb-seats .is-me video { transform: scaleX(-1); }
-.nb-mic { position: absolute; right: 5px; bottom: 5px; }
-.nb-mic svg { width: 24px; height: 24px; padding: 4px; background: var(--petromaks); color: var(--tinta); border-radius: 7px; display: block; }
-.nb-name { display: block; margin-top: 6px; font-size: 13px; font-weight: 700; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nb-flag { display: block; font-size: 13px; line-height: 1.25; color: var(--pucat); }
+.nb-badges { position: absolute; right: 5px; bottom: 5px; z-index: 1; display: inline-flex; align-items: center; gap: 4px; pointer-events: none; }
+.nb-badge { width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease; }
+.nb-badge svg { width: 14px; height: 14px; display: block; }
+.nb-badge[data-on="true"] { background: var(--petromaks); color: var(--tinta); box-shadow: 0 2px 6px rgb(0 0 0 / .35); }
+.nb-badge[data-on="false"] { background: rgb(22 5 13 / .82); color: #F3A6BA; border: 1px solid rgb(255 177 200 / .22); }
+.nb-seats li.is-speaking .nb-mic[data-on="true"] { background: #22C55E; color: #052E16; box-shadow: 0 0 10px rgb(34 197 94 / .75); }
+.nb-name { display: block; margin-top: 5px; font-size: 12.5px; font-weight: 700; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nb-flag { display: block; font-size: 12px; line-height: 1.25; color: var(--pucat); }
 .nb-seats .is-off .nb-frame { opacity: .4; }
 .nb-pop { position: absolute; left: 50%; top: 4%; width: 64px; pointer-events: none; animation: nb-pop 1.8s cubic-bezier(.23, 1, .32, 1) both; z-index: 2; } .nb-reaksi { display: block; width: 100%; height: auto; overflow: visible; }
 @keyframes nb-pop { 0% { transform: translate(-50%, 26px) scale(.35) rotate(-14deg); opacity: 0; } 12% { opacity: 1; } 22% { transform: translate(-50%, -6px) scale(1.14) rotate(6deg); } 34% { transform: translate(-50%, 0) scale(1); } 80% { opacity: 1; transform: translate(-50%, 0) scale(1); } 100% { transform: translate(-50%, -10px) scale(.96); opacity: 0; } }
@@ -86,15 +98,15 @@
 .nb-cover { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 12px; padding: 28px 24px; background: var(--malam); }
 .nb-cover h2 { font: 800 32px/1.06 "Mona Sans", sans-serif; font-stretch: 108%; letter-spacing: -.02em; text-wrap: balance; }
 .nb .nb-go { min-height: 50px; margin-top: 8px; padding: 0 22px; border-radius: 10px; background: var(--kursi); color: var(--tinta); font-weight: 700; }
-/* Panel lebar, misalnya di tablet: petaknya tidak ikut membesar */
-@container panel (min-width: 460px) { .nb .nb-seats[data-susun="satu"], .nb .nb-seats[data-susun="dua"] { grid-template-columns: repeat(var(--kolom, 4), minmax(0, 128px)); } }
-/* Panel pendek, misalnya di HP: satu baris saja supaya obrolan tetap terlihat */
-@container panel (max-height: 720px) { .nb .nb-seats:not([data-susun="satu"]) { grid-template-columns: none; grid-template-rows: auto; grid-auto-flow: column; grid-auto-columns: 22%; } }
-@container panel (max-height: 520px) { .nb .nb-seats { grid-template-columns: none; grid-template-rows: auto; grid-auto-flow: column; grid-auto-columns: 92px; } }
+/* Panel lebar, misalnya di tablet: petaknya tetap proporsional */
+@container panel (min-width: 460px) { .nb .nb-seats[data-count] { --tile-w: 118px; } }
+/* Panel pendek, misalnya di HP: satu baris rapat supaya obrolan tetap terlihat */
+@container panel (max-height: 720px) { .nb .nb-seats[data-count="4"], .nb .nb-seats[data-count="5"] { flex-wrap: nowrap; justify-content: flex-start; --tile-w: 84px; } }
+@container panel (max-height: 520px) { .nb .nb-seats, .nb .nb-seats[data-count] { flex-wrap: nowrap; justify-content: flex-start; --tile-w: 82px; } }
 /* HP tegak dengan layar pendek: kotak chat dan tombol kamera tidak boleh terdorong keluar */
 @container panel (max-height: 640px) { .nb-log { min-height: 36px; } }
 @container panel (max-height: 540px) {
-  .nb-top { padding: 8px 14px 6px; } .nb-title { -webkit-line-clamp: 1; } .nb .nb-seats, .nb .nb-seats:not([data-susun="satu"]) { grid-auto-columns: 56px; padding: 2px 14px 6px; } .nb-log { padding: 8px 14px 4px; } .nb-typing { height: 18px; }
+  .nb-top { padding: 8px 14px 6px; } .nb-title { -webkit-line-clamp: 1; } .nb .nb-seats, .nb .nb-seats[data-count] { flex-wrap: nowrap; justify-content: flex-start; --tile-w: 58px; padding: 4px 14px 6px; } .nb-badge { width: 18px; height: 18px; } .nb-badge svg { width: 11px; height: 11px; } .nb-log { padding: 8px 14px 4px; } .nb-typing { height: 18px; }
   .nb-reacts, .nb-emos { padding-top: 0; } .nb .nb-reacts button { height: 44px; } .nb .nb-form { padding: 4px 14px; } .nb .nb-send { top: 9px; } .nb .nb-emobtn { top: 7px; } .nb-tools { padding: 0 14px 6px; } .nb .nb-tool { min-height: 48px; padding: 2px; gap: 2px; }
 }
 @container panel (max-height: 430px) { .nb:has(.nb-emos:not([hidden])) .nb-seats { display: none; } }
@@ -102,8 +114,9 @@
 @container panel (max-height: 340px) { .nb-typing { display: none; } .nb-log { min-height: 24px; padding: 4px 12px; } .nb-tools { padding: 0 10px 4px; } .nb .nb-tool { min-height: 42px; } .nb .nb-form { padding: 4px 12px; } .nb .nb-form input { height: 42px; } .nb .nb-send { top: 5px; height: 38px; width: 38px; } .nb .nb-emobtn { top: 3px; } }
 /* HP rebah: chat dan tombol kamera tetap terjangkau, reaksi disembunyikan */
 @media (max-height: 480px) {
-  .nb-top { padding: 8px 12px 6px; } .nb-title { -webkit-line-clamp: 1; } .nb-reacts, .nb-emos { display: none; } .nb-log { min-height: 36px; padding: 8px 12px 4px; } .nb-typing { height: 18px; }
-  .nb .nb-seats { grid-auto-columns: 64px; padding: 2px 12px 8px; }
-  .nb .nb-form { padding: 6px 12px 4px; } .nb .nb-form input { height: 44px; } .nb .nb-send { inset-inline-end: 15px; top: 8px; } .nb .nb-emobtn { display: none; } .nb-tools { padding: 0 8px 6px; } .nb .nb-tool { min-height: 46px; padding: 2px; gap: 1px; }
+  .nb-top { padding: 6px 12px 4px; } .nb-title { -webkit-line-clamp: 1; } .nb-reacts, .nb-emos { display: none; } .nb-log { min-height: 36px; padding: 6px 12px 4px; } .nb-typing { height: 18px; }
+  .nb .nb-seats, .nb .nb-seats[data-count] { flex-wrap: nowrap; justify-content: flex-start; --tile-w: 50px; padding: 2px 12px 4px; }
+  .nb .nb-seats .nb-name { font-size: 11px; margin-top: 2px; } .nb .nb-seats .nb-flag { display: none; }
+  .nb .nb-form { padding: 4px 12px; } .nb .nb-form input { height: 40px; } .nb .nb-send { inset-inline-end: 15px; top: 6px; } .nb .nb-emobtn { display: none; } .nb-tools { padding: 0 8px 4px; } .nb .nb-tool { min-height: 42px; padding: 2px; gap: 1px; }
 }
 @media (prefers-reduced-motion: reduce) { .nb-pop, .is-baru .nb-lembar { animation: none; } .nb button { transition: none; } .nb button:active, .nb .nb-reacts button:active { transform: none; } }

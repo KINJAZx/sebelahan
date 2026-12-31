@@ -197,10 +197,15 @@ await s.step('sidebar bisa disembunyikan, pesan baru dihitung di tombol buka ula
   assert.ok(await fA.$$eval('.nb-text', (l) => l.some((e) => e.textContent === 'mantap banget!')));
 });
 
-await s.step('kamera dan mikrofon dua arah menyala + saling melihat dan mendengar di sidebar live', async () => {
+await s.step('kamera dan mikrofon dua arah menyala + ikon ON/OFF tampil + saling melihat dan mendengar di sidebar live', async () => {
   await sleep(300);
   const fA = await sidebarFrame(a);
   const fB = await sidebarFrame(bWatch);
+  // Sebelum menyala, setiap peserta wajib menampilkan ikon kamera mati & mic mati.
+  const allOff = await fA.evaluate(() => [...document.querySelectorAll('.nb-seats li')].every((li) =>
+    li.querySelector('.nb-cam[data-on="false"] svg') && li.querySelector('.nb-mic[data-on="false"] svg')
+  ));
+  assert.equal(allOff, true, 'ikon kamera & mic mati harus tampil di semua peserta');
   const klikBtn = (frame, label) => frame.$eval(`.nb-tools button[aria-label="${label}"]`, (b) => {
     const r = b.getBoundingClientRect();
     if (!r.width || !r.height) throw new Error(`Tombol ${label} tidak tampak`);
@@ -213,15 +218,18 @@ await s.step('kamera dan mikrofon dua arah menyala + saling melihat dan mendenga
     klikBtn(fB, 'Nyalakan mikrofon'),
   ]);
   const bothReady = (frame) => frame.evaluate(() => {
-    const vids = [...document.querySelectorAll('.nb-seats video')];
+    const items = [...document.querySelectorAll('.nb-seats li')];
+    const vids = items.map((li) => li.querySelector('video'));
     const auds = [...document.querySelectorAll('.nb-seats li:not(.is-me) audio')];
-    return vids.length === 2
-      && vids.every((v) => !v.hidden && v.videoWidth > 0)
+    return items.length === 2
+      && items.every((li) => li.querySelector('.nb-cam[data-on="true"] svg') && li.querySelector('.nb-mic[data-on="true"] svg'))
+      && items.every((li) => li.getBoundingClientRect().width <= 156)
+      && vids.every((v) => v.classList.contains('is-live') && v.videoWidth > 0)
       && auds.length === 1
       && auds[0].srcObject?.getAudioTracks().length === 1;
   });
-  await until('Ayu melihat video & menerima suara Budi', () => bothReady(fA), 12000);
-  await until('Budi melihat video & menerima suara Ayu', () => bothReady(fB), 12000);
+  await until('Ayu melihat video, ikon ON, & menerima suara Budi', () => bothReady(fA), 12000);
+  await until('Budi melihat video, ikon ON, & menerima suara Ayu', () => bothReady(fB), 12000);
 });
 
 await s.step('saat host pindah film lain, tamu otomatis dialihkan ke film yang sama', async () => {

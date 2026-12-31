@@ -106,12 +106,13 @@ test('reaksi diteruskan sebagai kode, yang tidak dikenal dibuang', () => {
   for (const kode of ['😂', 'constructor', '<b>', 7, null]) s.rooms.handle(a.room, a.member, { t: 'react', kode });
   assert.equal(b.send.got.filter((m) => m.t === 'react').length, 1);
 });
-test('party penuh dan batas kamera', () => {
+test('party penuh (maksimal 5 orang) dan semua bisa menyalakan kamera & mic', () => {
+  assert.equal(RULES.maxMembers, 5);
+  assert.equal(RULES.maxMedia, 5);
   const s = setup(); const list = party(s, RULES.maxMembers);
   assert.throws(() => s.rooms.join(user('X'), { room: list[0].room.id }, s.box()), /penuh/);
-  for (const p of list.slice(0, RULES.maxMedia + 1)) s.rooms.handle(p.room, p.member, { t: 'media', mic: true, cam: false });
-  assert.equal(list.filter((p) => p.member.mic).length, RULES.maxMedia);
-  assert.equal(list[RULES.maxMedia].send.last('error').code, 'media');
+  for (const p of list) s.rooms.handle(p.room, p.member, { t: 'media', mic: true, cam: true });
+  assert.equal(list.filter((p) => p.member.mic && p.member.cam).length, 5);
 });
 test('teks dibersihkan dan dipotong', () => {
   const s = setup(); const [a] = party(s, 1, { name: '  \u202eAyu\u0000   Lestari  ' });

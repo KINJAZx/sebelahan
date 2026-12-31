@@ -1,16 +1,20 @@
-// Kamera dan mikrofon antarpeserta, langsung dari browser ke browser (WebRTC mesh).
-// Memakai pola "perfect negotiation" supaya tawaran yang bertabrakan tetap selesai.
-// Setiap kedatangan ke ruang punya nomor sesi dari server. Sepasang sesi menandai satu sambungan,
-// jadi sinyal milik sambungan lama selalu dikenali dan diabaikan.
+// Kamera dan mikrofon antarpeserta via WebRTC mesh (kompatibel Safari WebKit, Chrome, Edge, Firefox).
+// Memakai perfect negotiation dengan createOffer/createAnswer eksplisit, pemulihan ICE otomatis,
+// dan pembacaan level suara jarak jauh via RTCRtpReceiver/getStats tanpa mengganggu output <audio> Safari.
 
 const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
 const VIDEO = { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 24 } };
-const DEFAULT_ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
+const DEFAULT_ICE = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
 
 export class Mesh extends EventTarget {
   constructor({ send, iceServers }) {
     super();
-    this.send = send; this.iceServers = iceServers?.length ? iceServers : DEFAULT_ICE; this.me = null; this.session = ''; this.online = new Map(); this.peers = new Map();
+    this.send = send;
+    this.iceServers = iceServers?.length ? iceServers : DEFAULT_ICE;
+    this.me = null;
+    this.session = '';
+    this.online = new Map();
+    this.peers = new Map();
     this.local = new MediaStream();
   }
   emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
@@ -20,7 +24,9 @@ export class Mesh extends EventTarget {
   /** Dipanggil setiap masuk atau masuk ulang ke ruang. */
   reset(me, members) {
     for (const id of [...this.peers.keys()]) this.drop(id);
-    this.me = me; this.session = members.find((m) => m.id === me).session; this.online.clear();
+    this.me = me;
+    this.session = members.find((m) => m.id === me)?.session || '';
+    this.online.clear();
     for (const m of members) this.setMember(m);
   }
   setMember({ id, online, session }) {
@@ -54,51 +60,108 @@ export class Mesh extends EventTarget {
       track.onended = () => { this.unpublish(track); this.emit('local'); };
       this.local.addTrack(track);
       for (const id of this.online.keys()) this.peer(id);
-      for (const p of this.peers.values()) if (!p.pc.getSenders().some((s) => s.track === track)) p.pc.addTrack(track, this.local);
-    } else for (const t of tracks()) { t.onended = null; t.stop(); this.unpublish(t); }
+      for (const p of this.peers.values()) {
+        if (!p.pc.getSenders().some((s) => s.track === track)) {
+          p.pc.addTrack(track, this.local);
+          // Paksa negosiasi bila browser tidak langsung memicu onnegotiationneeded.
+          p.negotiate(false);
+        }
+      }
+    } else {
+      for (const t of tracks()) { t.onended = null; t.stop(); this.unpublish(t); }
+    }
     this.emit('local');
   }
   unpublish(track) {
     this.local.removeTrack(track);
-    for (const p of this.peers.values()) for (const s of p.pc.getSenders()) if (s.track === track) p.pc.removeTrack(s);
+    for (const p of this.peers.values()) {
+      let removed = false;
+      for (const s of p.pc.getSenders()) {
+        if (s.track === track) { p.pc.removeTrack(s); removed = true; }
+      }
+      if (removed) p.negotiate(false);
+    }
   }
 
-  peer(id) {
+  peer(id, { deferTracks = false } = {}) {
     let p = this.peers.get(id);
     if (p) return p;
-    const pc = new RTCPeerConnection({ iceServers: this.iceServers });
-    p = { id, pc, pair: this.pair(id), polite: this.me < id, making: false, needNeg: false, ignore: false, stream: new MediaStream(), queue: Promise.resolve(), waiting: [], retryTimer: 0, restarts: 0 };
+    const pc = new RTCPeerConnection({ iceServers: this.iceServers, bundlePolicy: 'max-bundle' });
+    p = {
+      id, pc, pair: this.pair(id), polite: this.me < id,
+      making: false, processing: false, needNeg: false, needIceRestart: false, ignore: false,
+      stream: new MediaStream(), tracks: new Set(),
+      queue: Promise.resolve(), waiting: [], retryTimer: 0, checkTimer: 0, restarts: 0,
+    };
     this.peers.set(id, p);
     const alive = () => this.peers.get(id) === p;
     const post = (data) => alive() && this.send({ t: 'signal', to: id, data: { ...data, pair: p.pair } });
     p.post = post;
-    const negotiate = async () => {
+
+    const armWatchdog = () => {
+      clearTimeout(p.checkTimer);
+      p.checkTimer = setTimeout(() => {
+        if (!alive()) return;
+        const st = pc.iceConnectionState;
+        if (st !== 'connected' && st !== 'completed' && p.restarts < 3) {
+          p.restarts++;
+          negotiate(true);
+        }
+      }, 7000);
+    };
+
+    const negotiate = async (iceRestart = false) => {
       if (!alive() || pc.signalingState === 'closed') return;
-      if (p.making || pc.signalingState !== 'stable') { p.needNeg = true; return; }
+      if (iceRestart) p.needIceRestart = true;
+      if (p.making || p.processing || pc.signalingState !== 'stable') { p.needNeg = true; return; }
+      const restart = p.needIceRestart;
       p.needNeg = false;
+      p.needIceRestart = false;
       try {
         p.making = true;
-        await pc.setLocalDescription();
-        const desc = pc.localDescription?.toJSON ? pc.localDescription.toJSON() : pc.localDescription;
+        // Memakai createOffer eksplisit supaya Safari WebKit selalu konsisten termasuk saat iceRestart.
+        const offer = await pc.createOffer(restart ? { iceRestart: true } : undefined);
+        if (!alive() || p.processing || pc.signalingState !== 'stable') { p.needNeg = true; return; }
+        await pc.setLocalDescription(offer);
+        const desc = pc.localDescription?.toJSON ? pc.localDescription.toJSON() : { type: offer.type, sdp: offer.sdp };
         post({ description: desc });
+        armWatchdog();
       } catch (err) {
-        if (alive()) console.warn('[party] negosiasi', err.name);
+        if (alive() && pc.signalingState === 'stable') console.warn('[party] negosiasi', err.name);
+        else if (alive()) p.needNeg = true;
       } finally {
         p.making = false;
-        if (p.needNeg && alive() && pc.signalingState === 'stable') negotiate();
+        if ((p.needNeg || p.needIceRestart) && alive() && !p.processing && pc.signalingState === 'stable') negotiate(false);
       }
     };
     p.negotiate = negotiate;
-    pc.onnegotiationneeded = negotiate;
+    pc.onnegotiationneeded = () => negotiate(false);
+
     pc.onicecandidate = ({ candidate }) => {
-      if (candidate) post({ candidate: candidate.toJSON ? candidate.toJSON() : candidate });
+      if (!candidate || !candidate.candidate) return;
+      post({ candidate: candidate.toJSON ? candidate.toJSON() : candidate });
     };
-    // Dihitung dari arah yang disepakati, karena kejadian "track" bisa hilang saat tawaran bertabrakan.
+
+    // Menggabungkan receiver transceiver & track dari ontrack agar Safari WebKit tidak kehilangan stream saat currentDirection terlambat.
     const sync = (force = false) => {
-      if (!alive() || pc.signalingState !== 'stable') return;
-      const want = pc.getTransceivers()
-        .filter((t) => /recv/.test(t.currentDirection || '') && t.receiver?.track && t.receiver.track.readyState !== 'ended')
-        .map((t) => t.receiver.track);
+      if (!alive() || pc.signalingState === 'closed') return;
+      const stopped = new Set();
+      const want = [];
+      const addIfLive = (track) => {
+        if (!track || track.readyState === 'ended' || stopped.has(track) || want.includes(track)) return;
+        want.push(track);
+      };
+      for (const tr of pc.getTransceivers()) {
+        const track = tr.receiver?.track;
+        if (!track) continue;
+        const dir = tr.currentDirection;
+        if (dir === 'inactive' || dir === 'sendonly') { stopped.add(track); p.tracks.delete(track); continue; }
+        if ((dir && /recv/.test(dir)) || p.tracks.has(track)) addIfLive(track);
+      }
+      for (const track of [...p.tracks]) {
+        if (track.readyState === 'ended') p.tracks.delete(track);
+        else addIfLive(track);
+      }
       const have = p.stream.getTracks();
       const same = want.length === have.length && want.every((t) => have.includes(t));
       if (!same) {
@@ -107,76 +170,152 @@ export class Mesh extends EventTarget {
       }
       if (!same || force) this.emit('stream', { id, stream: p.stream });
     };
+    p.sync = sync;
+
     const tryRestart = () => {
-      if (!alive() || p.restarts >= 2) return;
+      if (!alive() || p.restarts >= 3) return;
       p.restarts++;
-      pc.restartIce();
+      if (typeof pc.restartIce === 'function') pc.restartIce();
+      negotiate(true);
     };
+
     pc.ontrack = (ev) => {
-      if (ev.track) ev.track.onunmute = () => sync(true);
-      sync();
+      if (ev.track) {
+        p.tracks.add(ev.track);
+        ev.track.onunmute = () => sync(true);
+        ev.track.onended = () => { p.tracks.delete(ev.track); sync(true); };
+      }
+      sync(true);
     };
     pc.onsignalingstatechange = () => {
       if (!alive()) return;
-      sync();
-      if (pc.signalingState === 'stable' && p.needNeg && !p.making) negotiate();
+      if (pc.signalingState === 'stable') {
+        sync(true);
+        if ((p.needNeg || p.needIceRestart) && !p.making) negotiate(false);
+      }
     };
     pc.oniceconnectionstatechange = () => {
       if (!alive()) return;
       clearTimeout(p.retryTimer);
-      if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') { p.restarts = 0; sync(true); }
-      else if (pc.iceConnectionState === 'disconnected') p.retryTimer = setTimeout(() => { if (alive() && pc.iceConnectionState === 'disconnected') tryRestart(); }, 3500);
-      else if (pc.iceConnectionState === 'failed') { tryRestart(); this.emit('peer', { id, state: 'failed' }); }
+      const st = pc.iceConnectionState;
+      if (st === 'connected' || st === 'completed') {
+        clearTimeout(p.checkTimer);
+        p.restarts = 0;
+        sync(true);
+        this.emit('peer', { id, state: 'connected' });
+      } else if (st === 'disconnected') {
+        p.retryTimer = setTimeout(() => { if (alive() && pc.iceConnectionState === 'disconnected') tryRestart(); }, 3000);
+      } else if (st === 'failed') {
+        tryRestart();
+        this.emit('peer', { id, state: 'failed' });
+      }
     };
     pc.onconnectionstatechange = () => {
       if (!alive()) return;
-      if (pc.connectionState === 'connected') { p.restarts = 0; sync(true); }
+      if (pc.connectionState === 'connected') { clearTimeout(p.checkTimer); p.restarts = 0; sync(true); }
       else if (pc.connectionState === 'failed') tryRestart();
       this.emit('peer', { id, state: pc.connectionState });
     };
-    for (const t of this.local.getTracks()) pc.addTrack(t, this.local);
+
+    if (!deferTracks) {
+      for (const t of this.local.getTracks()) pc.addTrack(t, this.local);
+    }
     return p;
   }
+
   drop(id) {
     const p = this.peers.get(id);
     if (!p) return;
     clearTimeout(p.retryTimer);
-    this.peers.delete(id); p.pc.close();
+    clearTimeout(p.checkTimer);
+    this.peers.delete(id);
+    p.pc.close();
     this.emit('stream', { id, stream: null });
   }
 
   signal(from, data) {
     if (!this.online.has(from) || data.pair !== this.pair(from)) return;
-    const p = this.peer(from);
-    // Sambungannya dicari saat giliran tiba, karena bisa sudah diganti oleh sinyal sebelumnya.
-    p.queue = p.queue.then(() => { const now = this.peers.get(from); return now?.pair === data.pair ? this.process(now, data) : null; }).catch((err) => { if (this.peers.get(from)?.pair === data.pair) console.warn('[party] sinyal', err.name); });
+    const p = this.peer(from, { deferTracks: data.description?.type === 'offer' && !this.peers.has(from) });
+    p.queue = p.queue
+      .then(() => { const now = this.peers.get(from); return now?.pair === data.pair ? this.process(now, data) : null; })
+      .catch((err) => { if (this.peers.get(from)?.pair === data.pair) console.warn('[party] sinyal', err.name); });
   }
-  /** Mengganti sambungan yang belum pernah jadi dengan yang baru, tanpa memutus antrean sinyalnya. */
-  renew(p) {
-    this.peers.delete(p.id); p.pc.close();
-    const fresh = this.peer(p.id); fresh.queue = p.queue; return fresh;
+
+  /** Mengganti sambungan yang bertabrakan tanpa memicu onnegotiationneeded sebelum setRemoteDescription selesai. */
+  renew(p, { deferTracks = true } = {}) {
+    clearTimeout(p.retryTimer);
+    clearTimeout(p.checkTimer);
+    this.peers.delete(p.id);
+    p.pc.close();
+    const fresh = this.peer(p.id, { deferTracks });
+    fresh.queue = p.queue;
+    return fresh;
   }
+
   async process(p, { description, candidate }) {
     let { pc } = p;
     if (pc.signalingState === 'closed') return;
     if (description) {
-      const clash = description.type === 'offer' && (p.making || pc.signalingState !== 'stable');
-      p.ignore = !p.polite && clash;
-      if (p.ignore) return;
-      // Membatalkan tawaran pertama membuat Chrome kadang berhenti mencari jalur jaringan, jadi mulai dari sambungan baru.
-      if (clash && !pc.currentRemoteDescription) { p = this.renew(p); ({ pc } = p); }
-      await pc.setRemoteDescription(description);
-      for (const c of p.waiting.splice(0)) await pc.addIceCandidate(c).catch(() => {});
-      if (description.type === 'offer') {
-        await pc.setLocalDescription();
-        const desc = pc.localDescription?.toJSON ? pc.localDescription.toJSON() : pc.localDescription;
-        p.post({ description: desc });
+      p.processing = true;
+      try {
+        const clash = description.type === 'offer' && (p.making || pc.signalingState !== 'stable');
+        p.ignore = !p.polite && clash;
+        if (p.ignore) return;
+        if (clash) {
+          if (!pc.currentRemoteDescription) {
+            p.processing = false;
+            p = this.renew(p, { deferTracks: true });
+            p.processing = true;
+            ({ pc } = p);
+          } else {
+            await pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
+          }
+        }
+        await pc.setRemoteDescription(new RTCSessionDescription(description));
+        // Tambahkan track lokal setelah remote offer terpasang agar tidak memicu tabrakan negosiasi di Safari.
+        if (description.type === 'offer') {
+          for (const t of this.local.getTracks()) {
+            if (!pc.getSenders().some((s) => s.track === t)) pc.addTrack(t, this.local);
+          }
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          const desc = pc.localDescription?.toJSON ? pc.localDescription.toJSON() : { type: answer.type, sdp: answer.sdp };
+          p.post({ description: desc });
+        }
+        for (const c of p.waiting.splice(0)) await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+        p.sync?.(true);
+      } finally {
+        p.processing = false;
+        if ((p.needNeg || p.needIceRestart) && this.peers.get(p.id) === p && p.pc.signalingState === 'stable') p.negotiate(false);
       }
     } else if (candidate) {
       if (!pc.remoteDescription) { p.waiting.push(candidate); return; }
-      try { await pc.addIceCandidate(candidate); } catch (err) { if (!p.ignore) throw err; }
+      try { await pc.addIceCandidate(new RTCIceCandidate(candidate)); } catch (err) { if (!p.ignore) throw err; }
     }
   }
+
+  /** Membaca level suara teman langsung dari WebRTC (aman di Safari, tidak pernah membisukan <audio>). */
+  async getRemoteAudioLevel(id) {
+    const p = this.peers.get(id);
+    if (!p || p.pc.signalingState === 'closed') return 0;
+    let level = 0;
+    try {
+      for (const r of p.pc.getReceivers()) {
+        if (r.track?.kind !== 'audio' || r.track.readyState === 'ended') continue;
+        const srcs = r.getSynchronizationSources?.() || [];
+        for (const s of srcs) if (typeof s.audioLevel === 'number' && s.audioLevel > level) level = s.audioLevel;
+      }
+      if (level > 0) return level;
+      const stats = await p.pc.getStats();
+      stats.forEach((rep) => {
+        if (rep.type === 'inbound-rtp' && rep.kind === 'audio' && typeof rep.audioLevel === 'number' && rep.audioLevel > level) {
+          level = rep.audioLevel;
+        }
+      });
+    } catch { /* abaikan */ }
+    return level;
+  }
+
   close() {
     this.dead = true;
     for (const t of this.local.getTracks()) { t.onended = null; t.stop(); this.local.removeTrack(t); }

@@ -35,7 +35,10 @@ test('dua klien melewati seluruh alur lewat soket', async () => {
   const a = client({ cookie: ua.cookie }), b = client({ cookie: ub.cookie }); await Promise.all([a.open, b.open]);
   a.send({ t: 'create', url: 'https://youtu.be/aqz-KE-bpKQ', name: 'Palsu' }); const j = await a.next('joined');
   const info = await (await fetch(`http://${base}/api/ruang/${j.room}`)).json(); assert.equal(info.video.service, 'youtube'); assert.equal(info.host, 'Ayu');
-  b.send({ t: 'join', room: j.room }); await b.next('joined');
+  b.send({ t: 'join', room: j.room }); const jb = await b.next('joined');
+  // Sinyal WebRTC diteruskan langsung tanpa mengunci baris ruang di database.
+  a.send({ t: 'signal', to: jb.you, data: { pair: 'p', description: { type: 'offer', sdp: 'v=0' } } });
+  const sig = await b.next('signal'); assert.equal(sig.from, j.you); assert.equal(sig.data.description.type, 'offer');
   b.send({ t: 'play', playing: true, position: 33 }); assert.ok((await a.next('play')).playback.position >= 33);
   a.send({ t: 'ping', c: 7 }); const p = await a.next('pong'); assert.equal(p.c, 7); assert.ok(p.serverTime > 1e12);
   a.ws.close(); b.ws.close();
@@ -224,5 +227,5 @@ test('autentikasi ekstensi Chrome & Safari memakai tiket sekali pakai', async ()
   assert.match(pop.headers.get('content-security-policy'), /frame-ancestors [^;]*safari-web-extension:\/\/\*/);
   const ver = await fetch(`http://${base}/api/ext/version`);
   assert.equal(ver.status, 200);
-  assert.equal((await ver.json()).version, '1.1.1');
+  assert.equal((await ver.json()).version, '1.1.2');
 });

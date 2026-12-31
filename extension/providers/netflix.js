@@ -127,8 +127,8 @@ export const netflixAdapter = {
     let everPlayed = false;
     return {
       get canRate() { return !cadmium.hasApi; },
-      settle: 1400,
-      verify: true,
+      settle: 900,
+      verify: false,
       lagging: true,
       driftHard: 2.5,
       read() {

@@ -45,7 +45,7 @@ const G = 'https://translate.google.com https://translate.googleapis.com https:/
 };
 const longgarkan = (csp, izin) => csp.split('; ').map((d) => (izin[d.split(' ')[0]] ? `${d} ${izin[d.split(' ')[0]]}` : d)).join('; ');
 const CSP_TERJEMAH = longgarkan(CSP.replace("frame-ancestors 'none'", "frame-ancestors 'self'"), LONGGAR);
-const EXT_VERSION = '1.1.1';
+const EXT_VERSION = '1.1.2';
 const EXT_PROVIDERS = [
   'https://www.netflix.com', 'https://www.youtube.com', 'https://m.youtube.com', 'https://music.youtube.com',
   'https://www.disneyplus.com', 'https://www.hotstar.com', 'https://www.apps.disneyplus.com', 'https://apps.disneyplus.com',
@@ -88,8 +88,16 @@ async function resolveIceServers(env = process.env, now = Date.now()) {
       });
       if (r.ok) {
         const d = await r.json();
-        if (Array.isArray(d.iceServers)) extra.push(...d.iceServers);
-        else if (d.iceServers) extra.push(d.iceServers);
+        const raw = Array.isArray(d.iceServers) ? d.iceServers : (d.iceServers ? [d.iceServers] : []);
+        // Saring URL TURN Cloudflare agar ringkas dan cepat di Safari WebKit (tanpa duplikasi STUN yang memperlambat ICE).
+        for (const entry of raw) {
+          const urls = (Array.isArray(entry?.urls) ? entry.urls : [entry?.urls]).filter(Boolean);
+          const turnUrls = urls.filter((u) => /^turns?:/i.test(u));
+          if (turnUrls.length && entry.username && entry.credential) {
+            const preferred = turnUrls.filter((u) => /:(3478|5349|443)\b/.test(u) && !/^turn:[^?]*:443\?transport=udp/i.test(u));
+            extra.push({ urls: preferred.length ? preferred : turnUrls.slice(0, 4), username: entry.username, credential: entry.credential });
+          }
+        }
       }
     } catch { /* fallback ke STUN/TURN lain */ }
   }
@@ -100,12 +108,14 @@ async function resolveIceServers(env = process.env, now = Date.now()) {
       });
       if (r.ok) {
         const d = await r.json();
-        if (Array.isArray(d)) extra.push(...d);
+        if (Array.isArray(d)) extra.push(...d.filter((x) => x?.username && x?.credential));
       }
     } catch { /* fallback ke STUN/TURN lain */ }
   }
   if (extra.length) { turnCache.key = cacheKey; turnCache.at = now; turnCache.list = extra; }
-  return [...base, ...extra];
+  // Bila TURN aktif, cukup 1 STUN bersih + relay TURN agar negosiasi ICE Safari/Chrome tidak lambat.
+  const stunOnly = extra.length ? [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }] : base;
+  return [...stunOnly, ...extra];
 }
 
 class Bucket {
@@ -450,6 +460,21 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
           return;
         }
         if (!seat) return;
+        // Sinyal WebRTC (SDP & ICE) tidak mengubah isi ruang: kirim langsung tanpa kunci FOR UPDATE di database agar koneksi cepat & tidak antre.
+        if (msg.t === 'signal') {
+          if (typeof msg.to !== 'string' || !msg.data || typeof msg.data !== 'object') return;
+          const targetConn = await ruang.baca(seat.room, (room) => {
+            const me = cari(room, seat);
+            const to = me && room.members.get(msg.to);
+            return to && to.online && to.id !== me.id ? to.send?.conn : null;
+          });
+          if (!targetConn) return;
+          const paket = { t: 'signal', from: seat.member, data: msg.data };
+          const lokal = pos.soket.get(targetConn);
+          if (lokal) lokal.send(paket);
+          else await pos.kirim([['c', [targetConn], paket]]);
+          return;
+        }
         // Tempat yang sudah diambil alih tab lain tidak lagi berhak mengirim.
         if (['daftar-teman', 'undang', 'teman'].includes(msg.t)) {
           const orang = await ruang.baca(seat.room, (room) => cari(room, seat) && new Map([...room.members].map(([k, m]) => [k, m.uid]))); if (!orang) return;
