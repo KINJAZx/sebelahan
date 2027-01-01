@@ -12,6 +12,19 @@ const hasTurn = (list) => Array.isArray(list) && list.some((x) => {
   return urls.some((u) => typeof u === 'string' && /^turns?:/i.test(u));
 });
 
+/** Pakai ulang transceiver kosong bertipe sama (mis. recvonly dari teman) agar selalu maks. 1 jalur video & 1 jalur audio per peer. */
+function attachLocalTrack(pc, track, stream) {
+  if (pc.getSenders().some((s) => s.track === track)) return false;
+  const reusable = pc.getTransceivers().find((tr) => !tr.stopped && tr.receiver?.track?.kind === track.kind && !tr.sender?.track);
+  if (reusable) {
+    reusable.sender.replaceTrack(track).catch(() => {});
+    reusable.direction = 'sendrecv';
+    return true;
+  }
+  pc.addTrack(track, stream);
+  return true;
+}
+
 export class Mesh extends EventTarget {
   constructor({ send, iceServers }) {
     super();
@@ -122,10 +135,7 @@ export class Mesh extends EventTarget {
       this.emit('local');
       for (const id of this.online.keys()) this.peer(id);
       for (const p of this.peers.values()) {
-        if (!p.pc.getSenders().some((s) => s.track === track)) {
-          p.pc.addTrack(track, this.local);
-          p.scheduleNegotiate(false);
-        }
+        if (attachLocalTrack(p.pc, track, this.local)) p.scheduleNegotiate(false);
       }
     } else {
       for (const t of tracks()) { t.onended = null; t.stop(); this.unpublish(t); }
@@ -137,7 +147,16 @@ export class Mesh extends EventTarget {
     for (const p of this.peers.values()) {
       let removed = false;
       for (const s of p.pc.getSenders()) {
-        if (s.track === track) { p.pc.removeTrack(s); removed = true; }
+        if (s.track === track) {
+          const tr = p.pc.getTransceivers().find((x) => x.sender === s);
+          if (tr && !tr.stopped) {
+            s.replaceTrack(null).catch(() => {});
+            tr.direction = tr.currentDirection === 'sendrecv' || tr.direction === 'sendrecv' ? 'recvonly' : 'inactive';
+          } else {
+            p.pc.removeTrack(s);
+          }
+          removed = true;
+        }
       }
       if (removed) p.scheduleNegotiate(false);
     }
@@ -330,7 +349,7 @@ export class Mesh extends EventTarget {
     };
 
     if (!deferTracks) {
-      for (const t of this.local.getTracks()) pc.addTrack(t, this.local);
+      for (const t of this.local.getTracks()) attachLocalTrack(pc, t, this.local);
     }
     return p;
   }
@@ -393,16 +412,19 @@ export class Mesh extends EventTarget {
           }
         }
         await pc.setRemoteDescription(new RTCSessionDescription(description));
-        // Tambahkan track lokal setelah remote offer terpasang agar tidak memicu tabrakan negosiasi di Safari.
+        // Tambahkan track lokal setelah remote offer terpasang (pakai ulang transceiver bila ada) agar bebas tabrakan & duplikasi m-line di Safari.
         if (description.type === 'offer') {
+          let addedNew = false;
           for (const t of this.local.getTracks()) {
-            if (!pc.getSenders().some((s) => s.track === t)) pc.addTrack(t, this.local);
+            const hadTransceiver = pc.getTransceivers().some((tr) => !tr.stopped && tr.receiver?.track?.kind === t.kind && !tr.sender?.track);
+            if (attachLocalTrack(pc, t, this.local) && !hadTransceiver) addedNew = true;
           }
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
           const desc = pc.localDescription?.toJSON ? pc.localDescription.toJSON() : { type: answer.type, sdp: answer.sdp };
           p.post({ description: desc });
           p.armWatchdog?.();
+          if (addedNew) p.needNeg = true;
         }
         for (const c of p.waiting.splice(0)) await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
         p.sync?.(true);

@@ -250,7 +250,7 @@ export class Panel extends EventTarget {
     }
     const activeV = t.video.srcObject?.getVideoTracks().find((tr) => tr.readyState !== 'ended') || null;
     const hasTrack = Boolean(activeV);
-    const hasFrames = hasTrack && (t.video.videoWidth > 0 || t.video.readyState >= 2 || (!mine && !activeV.muted));
+    const hasFrames = hasTrack && (t.video.videoWidth > 0 || t.video.readyState >= 2);
     const showVideo = hasFrames && (cam || (!mine && !activeV.muted));
     t.video.classList.toggle('is-live', showVideo);
     t.li.classList.toggle('has-cam', showVideo);
@@ -265,7 +265,7 @@ export class Panel extends EventTarget {
     s.dataset.susun = n <= 3 ? 'satu' : 'dua';
     s.toggleAttribute('data-lebar', cams > 0);
   }
-  dropTile(id) { this.watchVoice(id, null); const t = this.tiles.get(id); if (t) { t.video.srcObject = null; t.audio.srcObject = null; t.li.remove(); this.tiles.delete(id); this.susun(); } if (this.sheetKind === id) this.closeSheet(); }
+  dropTile(id) { this.watchVoice(id, null); const t = this.tiles.get(id); if (t) { clearTimeout(t.videoKick); t.video.srcObject = null; t.audio.srcObject = null; t.li.remove(); this.tiles.delete(id); this.susun(); } if (this.sheetKind === id) this.closeSheet(); }
   attachStream(id, stream) {
     const t = this.tiles.get(id);
     if (!t) return;
@@ -278,6 +278,19 @@ export class Panel extends EventTarget {
     if (bestV) {
       t.video.muted = true;
       t.video.play().catch(() => {});
+      // Jika dekoder Safari/Chrome belum memunculkan bingkai meski track aktif, segarkan srcObject sekali.
+      clearTimeout(t.videoKick);
+      t.videoKick = setTimeout(() => {
+        if (this.ended || this.tiles.get(id) !== t) return;
+        const tr = t.video.srcObject?.getVideoTracks()?.[0];
+        if (tr && tr.readyState === 'live' && !tr.muted && t.video.videoWidth === 0) {
+          t.video.srcObject = new MediaStream([tr]);
+          t.video.muted = true;
+          t.video.play().catch(() => {});
+        }
+      }, 1200);
+    } else {
+      clearTimeout(t.videoKick);
     }
     const curA = t.audio.srcObject?.getAudioTracks()?.[0] || null;
     if (curA !== bestA) t.audio.srcObject = bestA ? new MediaStream([bestA]) : null;

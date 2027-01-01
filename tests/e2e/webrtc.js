@@ -25,19 +25,26 @@ const remoteVideoLive = (page, count) => page.$$eval('.nb-seats li:not(.is-me) v
 const remoteAudioLive = (page, count) => page.$$eval('.nb-seats li:not(.is-me) audio', (list, n) =>
   list.filter((el) => el.srcObject?.getAudioTracks().some((t) => t.readyState !== 'ended') && !el.muted && !el.paused).length >= n, count);
 
-await s.step('A menyalakan kamera & mic -> B dan C langsung melihat wajah dan mendengar suara A', async () => {
-  await a.click('.nb-tool:nth-child(2)');
-  await a.click('.nb-tool:nth-child(1)');
-  await until('kamera lokal A aktif', () => a.$eval('.is-me video', (v) => v.classList.contains('is-live') && v.videoWidth > 0));
-  await until('B melihat kamera A', () => remoteVideoLive(b, 1));
-  await until('C melihat kamera A', () => remoteVideoLive(c, 1));
-  await until('B mendengar suara A', () => remoteAudioLive(b, 1));
-  await until('C mendengar suara A', () => remoteAudioLive(c, 1));
+await s.step('A dan B menyalakan kamera & mic serentak (glare) -> keduanya saling melihat dan mendengar dengan videoWidth > 0', async () => {
+  await Promise.all([
+    a.click('.nb-tool:nth-child(2)'),
+    a.click('.nb-tool:nth-child(1)'),
+    b.click('.nb-tool:nth-child(2)'),
+    b.click('.nb-tool:nth-child(1)'),
+  ]);
+  await Promise.all([
+    until('kamera lokal A aktif', () => a.$eval('.is-me video', (v) => v.classList.contains('is-live') && v.videoWidth > 0)),
+    until('kamera lokal B aktif', () => b.$eval('.is-me video', (v) => v.classList.contains('is-live') && v.videoWidth > 0)),
+    until('A melihat kamera B', () => remoteVideoLive(a, 1)),
+    until('B melihat kamera A', () => remoteVideoLive(b, 1)),
+    until('C melihat kamera A & B', () => remoteVideoLive(c, 2)),
+    until('A mendengar suara B', () => remoteAudioLive(a, 1)),
+    until('B mendengar suara A', () => remoteAudioLive(b, 1)),
+    until('C mendengar suara A & B', () => remoteAudioLive(c, 2)),
+  ]);
 });
 
-await s.step('B dan C ikut menyalakan kamera & mic -> semua 3 peserta saling melihat dan mendengar', async () => {
-  await b.click('.nb-tool:nth-child(2)');
-  await b.click('.nb-tool:nth-child(1)');
+await s.step('C ikut menyalakan kamera & mic -> semua 3 peserta saling melihat dan mendengar', async () => {
   await c.click('.nb-tool:nth-child(2)');
   await c.click('.nb-tool:nth-child(1)');
   await Promise.all([
