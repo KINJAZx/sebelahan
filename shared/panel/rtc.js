@@ -1,10 +1,16 @@
 // Kamera dan mikrofon antarpeserta via WebRTC mesh (kompatibel Safari WebKit, Chrome, Edge, Firefox).
-// Memakai perfect negotiation dengan createOffer/createAnswer eksplisit, pemulihan ICE otomatis,
-// dan pembacaan level suara jarak jauh via RTCRtpReceiver/getStats tanpa mengganggu output <audio> Safari.
+// Memakai perfect negotiation dengan createOffer/createAnswer eksplisit, pembaruan konfigurasi TURN langsung,
+// negosiasi ter-debounce (bebas tabrakan offer), pemulihan ICE dua arah (termasuk poke untuk penerima pasif),
+// serta pembacaan level suara jarak jauh via RTCRtpReceiver/getStats tanpa membisukan <audio> Safari.
 
 const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
 const VIDEO = { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 24 } };
 const DEFAULT_ICE = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
+
+const hasTurn = (list) => Array.isArray(list) && list.some((x) => {
+  const urls = Array.isArray(x?.urls) ? x.urls : [x?.urls];
+  return urls.some((u) => typeof u === 'string' && /^turns?:/i.test(u));
+});
 
 export class Mesh extends EventTarget {
   constructor({ send, iceServers }) {
@@ -14,12 +20,26 @@ export class Mesh extends EventTarget {
     this.me = null;
     this.session = '';
     this.online = new Map();
+    this.remoteMedia = new Map();
+    this.pokeTimers = new Map();
     this.peers = new Map();
     this.local = new MediaStream();
   }
   setIceServers(list) {
-    if (Array.isArray(list) && list.length) this.iceServers = list;
+    if (!Array.isArray(list) || !list.length) return;
+    const upgraded = !hasTurn(this.iceServers) && hasTurn(list);
+    this.iceServers = list;
+    for (const p of this.peers.values()) {
+      if (p.pc.signalingState === 'closed') continue;
+      try { p.pc.setConfiguration({ iceServers: this.iceServers, bundlePolicy: 'max-bundle', iceCandidatePoolSize: 2 }); } catch { /* Safari lama mengabaikan setConfiguration */ }
+      const st = p.pc.iceConnectionState;
+      if (upgraded && st !== 'connected' && st !== 'completed') {
+        if (this.cam || this.mic) p.scheduleNegotiate(true);
+        else p.poke();
+      }
+    }
   }
+  streamOf(id) { return this.peers.get(id)?.stream || null; }
   emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
   get cam() { return this.local.getVideoTracks().length > 0; }
   get mic() { return this.local.getAudioTracks().length > 0; }
@@ -27,18 +47,54 @@ export class Mesh extends EventTarget {
   /** Dipanggil setiap masuk atau masuk ulang ke ruang. */
   reset(me, members) {
     for (const id of [...this.peers.keys()]) this.drop(id);
+    for (const t of this.pokeTimers.values()) clearTimeout(t);
+    this.pokeTimers.clear();
+    this.remoteMedia.clear();
     this.me = me;
     this.session = members.find((m) => m.id === me)?.session || '';
     this.online.clear();
     for (const m of members) this.setMember(m);
   }
-  setMember({ id, online, session }) {
+  setMember({ id, online, session, cam = false, mic = false }) {
     if (id === this.me) return;
-    if (this.online.get(id) !== session || !online) this.drop(id);
-    if (!online) { this.online.delete(id); return; }
-    if (this.online.get(id) === session) return;
-    this.online.set(id, session);
-    if (this.cam || this.mic) this.peer(id);
+    const changed = this.online.get(id) !== session || !online;
+    if (changed) this.drop(id);
+    if (!online) {
+      this.online.delete(id);
+      this.remoteMedia.delete(id);
+      clearTimeout(this.pokeTimers.get(id));
+      this.pokeTimers.delete(id);
+      return;
+    }
+    this.remoteMedia.set(id, { cam: !!cam, mic: !!mic });
+    const isNew = this.online.get(id) !== session;
+    if (isNew) {
+      this.online.set(id, session);
+      if (this.cam || this.mic) this.peer(id);
+    }
+    this.ensureReceiving(id);
+  }
+  /** Bila teman menyalakan kamera/mic namun stream belum mendarat dalam 3,5 dtk, kirim poke agar teman mengirim ulang offer. */
+  ensureReceiving(id) {
+    clearTimeout(this.pokeTimers.get(id));
+    this.pokeTimers.delete(id);
+    const want = this.remoteMedia.get(id);
+    if (!want || (!want.cam && !want.mic) || !this.online.has(id)) return;
+    const needsTrack = () => {
+      const p = this.peers.get(id);
+      if (!p) return true;
+      const hasV = !want.cam || p.stream.getVideoTracks().some((t) => t.readyState !== 'ended' && !t.muted);
+      const hasA = !want.mic || p.stream.getAudioTracks().some((t) => t.readyState !== 'ended' && !t.muted);
+      const st = p.pc.iceConnectionState;
+      return !(hasV && hasA && (st === 'connected' || st === 'completed'));
+    };
+    if (!needsTrack()) return;
+    this.pokeTimers.set(id, setTimeout(() => {
+      this.pokeTimers.delete(id);
+      if (this.dead || !this.online.has(id) || !needsTrack()) return;
+      const pair = this.pair(id);
+      if (pair) this.send({ t: 'signal', to: id, data: { pair, poke: true } });
+    }, 3500));
   }
   pair(id) { return [this.session, this.online.get(id)].sort().join('.'); }
 
@@ -62,18 +118,19 @@ export class Mesh extends EventTarget {
       if (tracks().length || this.dead) { track.stop(); return; }
       track.onended = () => { this.unpublish(track); this.emit('local'); };
       this.local.addTrack(track);
+      // Kabari status cam/mic ke server DULU sebelum offer WebRTC agar penerima sudah siap menampilkan video saat ontrack mendarat.
+      this.emit('local');
       for (const id of this.online.keys()) this.peer(id);
       for (const p of this.peers.values()) {
         if (!p.pc.getSenders().some((s) => s.track === track)) {
           p.pc.addTrack(track, this.local);
-          // Paksa negosiasi bila browser tidak langsung memicu onnegotiationneeded.
-          p.negotiate(false);
+          p.scheduleNegotiate(false);
         }
       }
     } else {
       for (const t of tracks()) { t.onended = null; t.stop(); this.unpublish(t); }
+      this.emit('local');
     }
-    this.emit('local');
   }
   unpublish(track) {
     this.local.removeTrack(track);
@@ -82,36 +139,55 @@ export class Mesh extends EventTarget {
       for (const s of p.pc.getSenders()) {
         if (s.track === track) { p.pc.removeTrack(s); removed = true; }
       }
-      if (removed) p.negotiate(false);
+      if (removed) p.scheduleNegotiate(false);
     }
   }
 
   peer(id, { deferTracks = false } = {}) {
     let p = this.peers.get(id);
     if (p) return p;
-    const pc = new RTCPeerConnection({ iceServers: this.iceServers, bundlePolicy: 'max-bundle' });
+    const pc = new RTCPeerConnection({ iceServers: this.iceServers, bundlePolicy: 'max-bundle', iceCandidatePoolSize: 2 });
     p = {
       id, pc, pair: this.pair(id), polite: this.me < id,
       making: false, processing: false, needNeg: false, needIceRestart: false, ignore: false,
-      stream: new MediaStream(), tracks: new Set(),
-      queue: Promise.resolve(), waiting: [], retryTimer: 0, checkTimer: 0, restarts: 0,
+      stream: new MediaStream(), tracks: new Set(), hooked: new WeakSet(),
+      queue: Promise.resolve(), waiting: [], retryTimer: 0, checkTimer: 0, negTimer: 0, restarts: 0, lastPoke: 0,
     };
     this.peers.set(id, p);
     const alive = () => this.peers.get(id) === p;
     const post = (data) => alive() && this.send({ t: 'signal', to: id, data: { ...data, pair: p.pair } });
     p.post = post;
+    p.poke = () => {
+      const t = Date.now();
+      if (!alive() || t - p.lastPoke < 2500) return;
+      p.lastPoke = t;
+      post({ poke: true });
+    };
 
     const armWatchdog = () => {
       clearTimeout(p.checkTimer);
       p.checkTimer = setTimeout(() => {
         if (!alive()) return;
         const st = pc.iceConnectionState;
-        if (st !== 'connected' && st !== 'completed' && p.restarts < 3) {
-          p.restarts++;
-          negotiate(true);
-        }
-      }, 7000);
+        if (st !== 'connected' && st !== 'completed') tryRestart();
+      }, 6500);
     };
+    p.armWatchdog = armWatchdog;
+
+    const scheduleNegotiate = (iceRestart = false) => {
+      if (!alive() || pc.signalingState === 'closed') return;
+      if (iceRestart) p.needIceRestart = true;
+      p.needNeg = true;
+      clearTimeout(p.negTimer);
+      // Gabungkan addTrack + onnegotiationneeded menjadi 1 offer bersih (mencegah triple-offer dan glare di Safari/Chrome).
+      p.negTimer = setTimeout(() => {
+        p.negTimer = 0;
+        if (alive() && !p.making && !p.processing && pc.signalingState === 'stable' && (p.needNeg || p.needIceRestart)) {
+          negotiate(false);
+        }
+      }, 25);
+    };
+    p.scheduleNegotiate = scheduleNegotiate;
 
     const negotiate = async (iceRestart = false) => {
       if (!alive() || pc.signalingState === 'closed') return;
@@ -123,7 +199,8 @@ export class Mesh extends EventTarget {
       try {
         p.making = true;
         // Memakai createOffer eksplisit supaya Safari WebKit selalu konsisten termasuk saat iceRestart.
-        const offer = await pc.createOffer(restart ? { iceRestart: true } : undefined);
+        const opts = restart ? { iceRestart: true, offerToReceiveAudio: true, offerToReceiveVideo: true } : undefined;
+        const offer = await pc.createOffer(opts);
         if (!alive() || p.processing || pc.signalingState !== 'stable') { p.needNeg = true; return; }
         await pc.setLocalDescription(offer);
         const desc = pc.localDescription?.toJSON ? pc.localDescription.toJSON() : { type: offer.type, sdp: offer.sdp };
@@ -134,36 +211,52 @@ export class Mesh extends EventTarget {
         else if (alive()) p.needNeg = true;
       } finally {
         p.making = false;
-        if ((p.needNeg || p.needIceRestart) && alive() && !p.processing && pc.signalingState === 'stable') negotiate(false);
+        if ((p.needNeg || p.needIceRestart) && alive() && !p.processing && pc.signalingState === 'stable') scheduleNegotiate(false);
       }
     };
     p.negotiate = negotiate;
-    pc.onnegotiationneeded = () => negotiate(false);
+    pc.onnegotiationneeded = () => scheduleNegotiate(false);
 
     pc.onicecandidate = ({ candidate }) => {
       if (!candidate || !candidate.candidate) return;
       post({ candidate: candidate.toJSON ? candidate.toJSON() : candidate });
     };
 
-    // Menggabungkan receiver transceiver & track dari ontrack agar Safari WebKit tidak kehilangan stream saat currentDirection terlambat.
+    const hookTrack = (track) => {
+      if (!track || p.hooked.has(track)) return;
+      p.hooked.add(track);
+      track.addEventListener('unmute', () => sync(true));
+      track.addEventListener('mute', () => sync(true));
+      track.addEventListener('ended', () => { p.tracks.delete(track); sync(true); });
+    };
+
+    // Memilih tepat 1 track terbaik per jenis (video & audio) dengan memprioritaskan track aktif (tidak muted) dan transceiver terbaru,
+    // sehingga track lama yang sempat mati tidak pernah menutupi video/suara baru di Safari maupun Chrome.
     const sync = (force = false) => {
       if (!alive() || pc.signalingState === 'closed') return;
       const stopped = new Set();
-      const want = [];
-      const addIfLive = (track) => {
-        if (!track || track.readyState === 'ended' || stopped.has(track) || want.includes(track)) return;
-        want.push(track);
-      };
+      const candidates = [];
       for (const tr of pc.getTransceivers()) {
         const track = tr.receiver?.track;
         if (!track) continue;
+        hookTrack(track);
         const dir = tr.currentDirection;
         if (dir === 'inactive' || dir === 'sendonly') { stopped.add(track); p.tracks.delete(track); continue; }
-        if ((dir && /recv/.test(dir)) || p.tracks.has(track)) addIfLive(track);
+        if ((dir && /recv/.test(dir)) || p.tracks.has(track)) {
+          if (track.readyState !== 'ended') candidates.push(track);
+        }
       }
       for (const track of [...p.tracks]) {
-        if (track.readyState === 'ended') p.tracks.delete(track);
-        else addIfLive(track);
+        if (track.readyState === 'ended' || stopped.has(track)) p.tracks.delete(track);
+        else if (!candidates.includes(track)) { hookTrack(track); candidates.push(track); }
+      }
+      const want = [];
+      for (const kind of ['video', 'audio']) {
+        const ofKind = candidates.filter((t) => t.kind === kind);
+        if (!ofKind.length) continue;
+        const liveUnmuted = ofKind.filter((t) => !t.muted);
+        const best = (liveUnmuted.length ? liveUnmuted : ofKind).at(-1);
+        if (best) want.push(best);
       }
       const have = p.stream.getTracks();
       const same = want.length === have.length && want.every((t) => have.includes(t));
@@ -176,17 +269,27 @@ export class Mesh extends EventTarget {
     p.sync = sync;
 
     const tryRestart = () => {
-      if (!alive() || p.restarts >= 3) return;
+      if (!alive() || p.restarts >= 4) return;
       p.restarts++;
-      if (typeof pc.restartIce === 'function') pc.restartIce();
-      negotiate(true);
+      if (p.restarts === 3 && (this.cam || this.mic)) {
+        // Setelah 2x iceRestart tetap buntu, bangun ulang RTCPeerConnection secara bersih dengan TURN terbaru.
+        const fresh = this.renew(p, { deferTracks: false });
+        fresh.restarts = 3;
+        fresh.scheduleNegotiate(false);
+        return;
+      }
+      if (this.cam || this.mic || pc.getTransceivers().length) {
+        if (typeof pc.restartIce === 'function') pc.restartIce();
+        scheduleNegotiate(true);
+      } else {
+        p.poke();
+      }
     };
 
     pc.ontrack = (ev) => {
       if (ev.track) {
         p.tracks.add(ev.track);
-        ev.track.onunmute = () => sync(true);
-        ev.track.onended = () => { p.tracks.delete(ev.track); sync(true); };
+        hookTrack(ev.track);
       }
       sync(true);
     };
@@ -194,7 +297,7 @@ export class Mesh extends EventTarget {
       if (!alive()) return;
       if (pc.signalingState === 'stable') {
         sync(true);
-        if ((p.needNeg || p.needIceRestart) && !p.making) negotiate(false);
+        if ((p.needNeg || p.needIceRestart) && !p.making) scheduleNegotiate(false);
       }
     };
     pc.oniceconnectionstatechange = () => {
@@ -203,6 +306,8 @@ export class Mesh extends EventTarget {
       const st = pc.iceConnectionState;
       if (st === 'connected' || st === 'completed') {
         clearTimeout(p.checkTimer);
+        clearTimeout(this.pokeTimers.get(id));
+        this.pokeTimers.delete(id);
         p.restarts = 0;
         sync(true);
         this.emit('peer', { id, state: 'connected' });
@@ -215,9 +320,13 @@ export class Mesh extends EventTarget {
     };
     pc.onconnectionstatechange = () => {
       if (!alive()) return;
-      if (pc.connectionState === 'connected') { clearTimeout(p.checkTimer); p.restarts = 0; sync(true); }
-      else if (pc.connectionState === 'failed') tryRestart();
-      this.emit('peer', { id, state: pc.connectionState });
+      if (pc.connectionState === 'connected') {
+        clearTimeout(p.checkTimer);
+        p.restarts = 0;
+        sync(true);
+        this.emit('peer', { id, state: 'connected' });
+      } else if (pc.connectionState === 'failed') tryRestart();
+      else this.emit('peer', { id, state: pc.connectionState });
     };
 
     if (!deferTracks) {
@@ -231,6 +340,7 @@ export class Mesh extends EventTarget {
     if (!p) return;
     clearTimeout(p.retryTimer);
     clearTimeout(p.checkTimer);
+    clearTimeout(p.negTimer);
     this.peers.delete(id);
     p.pc.close();
     this.emit('stream', { id, stream: null });
@@ -238,6 +348,13 @@ export class Mesh extends EventTarget {
 
   signal(from, data) {
     if (!this.online.has(from) || data.pair !== this.pair(from)) return;
+    if (data.poke) {
+      if (this.cam || this.mic) {
+        const p = this.peer(from);
+        p.scheduleNegotiate(true);
+      }
+      return;
+    }
     const p = this.peer(from, { deferTracks: data.description?.type === 'offer' && !this.peers.has(from) });
     p.queue = p.queue
       .then(() => { const now = this.peers.get(from); return now?.pair === data.pair ? this.process(now, data) : null; })
@@ -248,6 +365,7 @@ export class Mesh extends EventTarget {
   renew(p, { deferTracks = true } = {}) {
     clearTimeout(p.retryTimer);
     clearTimeout(p.checkTimer);
+    clearTimeout(p.negTimer);
     this.peers.delete(p.id);
     p.pc.close();
     const fresh = this.peer(p.id, { deferTracks });
@@ -284,12 +402,13 @@ export class Mesh extends EventTarget {
           await pc.setLocalDescription(answer);
           const desc = pc.localDescription?.toJSON ? pc.localDescription.toJSON() : { type: answer.type, sdp: answer.sdp };
           p.post({ description: desc });
+          p.armWatchdog?.();
         }
         for (const c of p.waiting.splice(0)) await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
         p.sync?.(true);
       } finally {
         p.processing = false;
-        if ((p.needNeg || p.needIceRestart) && this.peers.get(p.id) === p && p.pc.signalingState === 'stable') p.negotiate(false);
+        if ((p.needNeg || p.needIceRestart) && this.peers.get(p.id) === p && p.pc.signalingState === 'stable') p.scheduleNegotiate(false);
       }
     } else if (candidate) {
       if (!pc.remoteDescription) { p.waiting.push(candidate); return; }
@@ -321,6 +440,8 @@ export class Mesh extends EventTarget {
 
   close() {
     this.dead = true;
+    for (const t of this.pokeTimers.values()) clearTimeout(t);
+    this.pokeTimers.clear();
     for (const t of this.local.getTracks()) { t.onended = null; t.stop(); this.local.removeTrack(t); }
     for (const id of [...this.peers.keys()]) this.drop(id);
   }

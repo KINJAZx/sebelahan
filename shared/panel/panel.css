@@ -33,7 +33,7 @@
 .nb .nb-seats:where([data-count="3"]) { --tile-w: calc((100% - 16px) / 3); }
 .nb .nb-seats:where([data-count="4"]) { --tile-w: calc((100% - 8px) / 2); }
 .nb .nb-seats:where([data-count="5"]) { --tile-w: calc((100% - 16px) / 3); }
-.nb-seats audio { position: fixed; left: -9999px; width: 1px; height: 1px; pointer-events: none; }
+.nb-seats audio { position: absolute; inset: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 
 .nb-frame {
   position: relative; width: 100%; aspect-ratio: 4 / 3; overflow: hidden;

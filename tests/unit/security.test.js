@@ -114,16 +114,19 @@ test('GET /api/config hanya memberi TURN ke pengguna terautentikasi dan WS mendo
     })).json();
     assert.equal(withBearer.iceServers.length, 2);
 
-    // WebSocket mendorong pesan `config` berisi TURN tepat saat membuat party.
+    // WebSocket mendorong pesan `config` berisi TURN SEBELUM `joined` saat membuat party.
     const { ws, msgs } = await wsConnect(`ws://${s.base}/ws`, { cookie: `sesi=${token}`, origin: `http://${s.base}` });
-    const gotCfg = new Promise((resolve, reject) => {
-      const id = setTimeout(() => reject(new Error('timeout config')), 3000);
-      ws.on('message', (d) => { const m = JSON.parse(d); if (m.t === 'config') { clearTimeout(id); resolve(m); } });
+    const gotJoined = new Promise((resolve, reject) => {
+      const id = setTimeout(() => reject(new Error('timeout joined')), 3000);
+      ws.on('message', (d) => { const m = JSON.parse(d); if (m.t === 'joined') { clearTimeout(id); resolve(m); } });
     });
     ws.send(JSON.stringify({ t: 'create', url: 'https://youtu.be/aqz-KE-bpKQ' }));
-    const cfg = await gotCfg;
-    assert.equal(cfg.iceServers.length, 2);
-    assert.ok(cfg.iceServers[1].credential);
+    await gotJoined;
+    const cfgIdx = msgs.findIndex((m) => m.t === 'config');
+    const joinIdx = msgs.findIndex((m) => m.t === 'joined');
+    assert.ok(cfgIdx !== -1 && cfgIdx < joinIdx, `config (${cfgIdx}) harus sebelum joined (${joinIdx})`);
+    assert.equal(msgs[cfgIdx].iceServers.length, 2);
+    assert.ok(msgs[cfgIdx].iceServers[1].credential);
     ws.close();
     assert.ok(msgs.length >= 1);
   } finally {

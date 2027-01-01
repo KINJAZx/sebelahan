@@ -583,9 +583,11 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
           const pemandu = msg.t === 'join' && await ruang.baca(id, (room, rooms) => room && rooms.hostUid(room));
           if (pemandu && await friends.isBlocked(pemandu, user.id)) throw new PartyError('tolak', 'Party ini tidak terbuka untukmu.');
           await pos.siap(); await hadir(user);
+          // Kirim kredensial TURN terautentikasi SEBELUM joined/member agar setiap RTCPeerConnection (termasuk Safari ITP tanpa cookie /api/config) langsung memakai TURN sejak awal.
+          const ice = await resolveIceServers(env, now());
+          if (!msg.lanjut) send({ t: 'config', iceServers: ice });
           seat = await ruang.ubah(id, (_, rooms, kirim) => { const { member } = rooms.join(user, { ...msg, room: id }, kirim(conn)); return { room: id, member: member.id, session: member.session, uid, name: member.name, seat: member.seat }; });
-          // Kirim kredensial TURN terautentikasi lewat WebSocket yang sudah diverifikasi (aman dari pencurian anonim & bebas blokir Safari ITP).
-          send({ t: 'config', iceServers: await resolveIceServers(env, now()) });
+          if (msg.lanjut) send({ t: 'config', iceServers: ice });
           await kabar.duduk(uid, conn, id); await kabar.kenalkan(id, seat.member, uid, conn);
           return;
         }
