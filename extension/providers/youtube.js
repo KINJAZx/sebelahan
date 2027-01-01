@@ -1,4 +1,3 @@
-// Adapter YouTube: tombol Create Party di halaman tonton (di samping tombol aksi) & kartu beranda, plus sinkronisasi HTML5 + deteksi iklan.
 import { resolveVideo } from '../../shared/services.js';
 import { cleanDocTitle, createHtml5Adapter, findMainVideo } from './html5.js';
 
@@ -8,23 +7,6 @@ export const youtubeAdapter = {
 
   scanAnchors() {
     const out = [];
-    // 1. Halaman tonton YouTube: di bar aksi tepat sebelah Like / Bagikan / Simpan
-    const watchActions = document.querySelector('#above-the-fold #top-level-buttons-computed, ytd-watch-metadata #actions #top-level-buttons-computed, #actions-inner #top-level-buttons-computed');
-    const cur = this.currentVideo();
-    if (watchActions && cur) {
-      out.push({
-        container: watchActions,
-        insertAfter: watchActions.lastElementChild || undefined,
-        videoUrl: cur.url,
-        title: cur.title,
-        compact: false,
-        triggerPlay: () => {
-          const v = document.querySelector('video.html5-main-video');
-          v?.play?.().catch(() => {});
-        },
-      });
-    }
-    // 2. Kartu video di beranda / pencarian YouTube
     for (const card of document.querySelectorAll('ytd-rich-item-renderer, ytd-video-renderer, ytd-grid-video-renderer')) {
       const link = card.querySelector('a#video-title-link, a#video-title, a[href*="/watch?v="]');
       const meta = card.querySelector('#details, #meta');

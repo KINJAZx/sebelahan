@@ -70,20 +70,6 @@
   flex-wrap: nowrap !important;
   gap: 6px !important;
 }
-/* Jaring pengaman sudut kanan atas pada halaman pemutar jika belum masuk party */
-.sbl-corner-pill {
-  position: fixed !important;
-  top: 16px !important;
-  right: 16px !important;
-  z-index: 2147483645 !important;
-  height: 40px !important;
-  padding: 0 15px 0 10px !important;
-  font-size: 13px !important;
-  background: rgba(61, 7, 23, 0.92) !important;
-  backdrop-filter: blur(10px) !important;
-  -webkit-backdrop-filter: blur(10px) !important;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55) !important;
-}
 
 /* Sidebar Sebelahan menempel di sisi kanan tab provider */
 #sbl-sidebar-host {

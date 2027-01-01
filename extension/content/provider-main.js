@@ -1,5 +1,4 @@
-// Content script utama di 8 situs provider streaming:
-// 1. Menyisipkan tombol [Logo Sebelahan] Create Party pada film yang ditonton & kartu yang membuka film.
+// 1. Create Party hanya muncul saat memilih film.
 // 2. Party HANYA dibuat dengan URL film asli (bukan beranda /browse); tamu yang masuk langsung dialihkan otomatis ke film host.
 // 3. Memuat sidebar LIVE dari sebelahan.com/ext-sidebar supaya seluruh pembaruan UI, suara, kamera, dan sinkronisasi otomatis terupdate tanpa install ulang ekstensi.
 import { DEFAULT_SERVER, ext, sendMsg } from '../lib/api.js';
@@ -17,7 +16,7 @@ if (adapter) {
     try { const o = new URL(u).origin; return o && o !== 'null' ? o : '*'; } catch { return '*'; }
   };
 
-  let sidebarHost = null, sidebarFrame = null, reopenBtn = null, cornerPill = null;
+  let sidebarHost = null, sidebarFrame = null, reopenBtn = null;
   let sidebarOpen = false, unread = 0;
   let activeState = null, roomVideo = null, serverOffset = 0, mayControl = true, isHost = false;
   let activeSidebarOrigin = '*', sidebarReady = false, fallbackTimer = 0;
@@ -88,7 +87,6 @@ if (adapter) {
       reopenBtn.hidden = on || !activeState;
       if (on) { unread = 0; paintBadge(); }
     }
-    if (cornerPill) cornerPill.hidden = !!activeState || !adapter.currentVideo();
   }
 
   function paintBadge() {
@@ -265,10 +263,10 @@ if (adapter) {
     if (labelEl) { labelEl.textContent = 'Putar filmnya dulu'; setTimeout(() => { labelEl.textContent = oldText; }, 2200); }
   }
 
-  function makeCreateButton(anchor, extraClass = '') {
+  function makeCreateButton(anchor) {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = `sbl-create-btn${anchor.compact ? ' sbl-compact' : ''}${extraClass ? ` ${extraClass}` : ''}`;
+    b.className = `sbl-create-btn${anchor.compact ? ' sbl-compact' : ''}`;
     b.title = 'Buat party nonton bareng di Sebelahan';
     const img = document.createElement('img'); img.src = ICON_URL; img.alt = '';
     const span = document.createElement('span'); span.textContent = 'Create Party';
@@ -281,29 +279,16 @@ if (adapter) {
     return b;
   }
 
-  function syncCornerPill(hasInlineOnWatch) {
+  function scanNow() {
     const cur = adapter.currentVideo();
-    if (!cur || activeState || hasInlineOnWatch) {
-      if (cornerPill) cornerPill.hidden = true;
+    const detailPage = adapter.id === 'prime' || adapter.id === 'viu';
+    if (cur && (!detailPage || document.fullscreenElement)) {
+      document.querySelectorAll('.sbl-create-btn').forEach(button => button.remove());
       return;
     }
-    if (!cornerPill) {
-      cornerPill = makeCreateButton({ videoUrl: cur.url, title: cur.title, compact: false }, 'sbl-corner-pill');
-      document.documentElement.append(cornerPill);
-    }
-    cornerPill.hidden = false;
-  }
-
-  function scanNow() {
-    let hasInlineOnWatch = false;
-    const cur = adapter.currentVideo();
     try {
       for (const anchor of adapter.scanAnchors()) {
-        if (!anchor.container || anchor.container.querySelector(':scope > .sbl-create-btn')) {
-          if (cur && anchor.container?.querySelector(':scope > .sbl-create-btn')) hasInlineOnWatch = true;
-          continue;
-        }
-        // Jangan tampilkan tombol pada elemen yang tidak punya film atau tombol putar film.
+        if (!anchor.container || anchor.container.querySelector(':scope > .sbl-create-btn')) continue;
         const hasFilmTarget = Boolean((anchor.videoUrl && resolveVideo(anchor.videoUrl)?.videoId) || cur?.videoId || anchor.triggerPlay);
         if (!hasFilmTarget) continue;
         const btn = makeCreateButton(anchor);
@@ -312,10 +297,8 @@ if (adapter) {
         } else {
           anchor.container.append(btn);
         }
-        if (cur) hasInlineOnWatch = true;
       }
     } catch { /* jaga agar galat DOM provider tidak menjatuhkan observer */ }
-    syncCornerPill(hasInlineOnWatch);
   }
 
   const scheduleScan = () => {
@@ -503,6 +486,7 @@ if (adapter) {
   mo.observe(document.documentElement, { childList: true, subtree: true });
   setInterval(onUrlChange, 700);
   window.addEventListener('popstate', onUrlChange);
+  document.addEventListener('fullscreenchange', scanNow);
 
   scanNow();
   checkTabState();

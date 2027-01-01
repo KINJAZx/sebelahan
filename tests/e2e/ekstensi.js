@@ -111,6 +111,13 @@ await s.step('tombol [Logo Sebelahan] Create Party muncul tepat di samping tombo
   assert.deepEqual(info, { isNext: true, text: 'Create Party', hasIcon: true });
 });
 
+await s.step('Create Party hilang saat masuk pemutar tanpa party dan kembali saat memilih film', async () => {
+  await a.evaluate(() => history.pushState(null, '', '/watch/81296027'));
+  await a.waitForSelector('.sbl-create-btn', { hidden: true });
+  await a.evaluate(() => history.back());
+  await a.waitForSelector('.sbl-create-btn', { visible: true });
+});
+
 await s.step('klik Create Party -> film langsung terbuka + sidebar 360px muncul menempel di kanan', async () => {
   await Promise.all([a.waitForNavigation(), a.click('.sbl-create-btn')]);
   assert.equal(a.url(), 'https://www.netflix.com/watch/81296027');
