@@ -130,7 +130,7 @@ export const netflixAdapter = {
       settle: 900,
       verify: false,
       lagging: true,
-      driftHard: 2.5,
+      driftHard: 5.0,
       read() {
         if (cadmium.hasApi && cadmium.ready) {
           if (cadmium.playing || cadmium.position > 0) everPlayed = true;

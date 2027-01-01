@@ -16,8 +16,8 @@ import { decide, isUserAction, LIMITS, targetPosition } from './sync.js';
 const CATCH_UP = { ...LIMITS, hard: 0.5 };
 
 export class Controller {
-  constructor({ send, serverNow, mayControl, allowUserAction = () => true, onBlocked = () => {}, onDenied = () => {}, onState = () => {} }) {
-    Object.assign(this, { send, serverNow, mayControl, allowUserAction, onBlocked, onDenied, onState });
+  constructor({ send, serverNow, mayControl, allowUserAction = () => true, reportBuffering = true, onBlocked = () => {}, onDenied = () => {}, onState = () => {} }) {
+    Object.assign(this, { send, serverNow, mayControl, allowUserAction, reportBuffering, onBlocked, onDenied, onState });
     this.adapter = null; this.playback = null; this.videoId = null;
     this.synced = false; this.blocked = false; this.owed = false; this.quietUntil = 0; this.lastSeek = 0; this.seeks = 0; this.drift = 0;
     this.stalledSince = 0; this.saidBuffering = false; this.saidAd = false; this.evalTimer = 0;
@@ -172,6 +172,7 @@ export class Controller {
   }
 
   report(local) {
+    if (!this.reportBuffering) return;
     if (local.ad !== this.saidAd) {
       this.saidAd = local.ad;
       this.send({ t: 'ad', on: local.ad });

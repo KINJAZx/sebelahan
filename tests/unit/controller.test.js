@@ -92,4 +92,14 @@ test('tanpa interaksi nyata pada pemutar, jeda atau geser liar tidak disiarkan d
   assert.equal(r.plays().length, 1, 'jeda sungguhan dari pengguna tetap disiarkan');
   assert.equal(r.plays()[0].playing, false);
 });
+test('mode reportBuffering=false tidak pernah mengirim sinyal buffering/jeda otomatis saat tersendat', async () => {
+  const sent = [];
+  const adapter = { canRate: false, settle: 100, listen: () => () => {}, rate() {}, play: () => Promise.resolve(), pause() {}, seek() {}, read: () => ({ ready: true, playing: true, position: 10, duration: 1000, stalled: true, ad: false, live: false, ended: false, source: 'x' }) };
+  const c = new Controller({ send: (m) => sent.push(m), serverNow: () => Date.now(), mayControl: () => true, reportBuffering: false });
+  live.push(c);
+  c.setPlayback({ rev: 1, playing: true, position: 10, at: Date.now(), hold: false });
+  c.attach(adapter, 'v');
+  await sleep(1200);
+  assert.deepEqual(sent.filter((m) => m.t === 'buffering' || m.t === 'play'), []);
+});
 });

@@ -43,10 +43,10 @@ const WATCH_HTML = `<!doctype html><html lang="id"><head><meta charset="utf-8"><
   </div>
   <script>
     // Tiruan API Cadmium Netflix agar jembatan MAIN world (netflix-main.js) ikut teruji penuh.
-    let playing = true, posMs = 5000, lastAt = performance.now();
+    let playing = true, loading = false, posMs = 5000, lastAt = performance.now();
     const curMs = () => {
       const now = performance.now();
-      if (playing) { posMs = Math.min(3600_000, posMs + (now - lastAt)); }
+      if (playing && !loading) { posMs = Math.min(3600_000, posMs + (now - lastAt)); }
       lastAt = now;
       return posMs;
     };
@@ -54,7 +54,7 @@ const WATCH_HTML = `<!doctype html><html lang="id"><head><meta charset="utf-8"><
       getCurrentTime: () => curMs(),
       getDuration: () => 3600_000,
       isPaused: () => !playing,
-      isLoading: () => false,
+      isLoading: () => loading,
       play: () => { curMs(); playing = true; },
       pause: () => { curMs(); playing = false; },
       seek: (ms) => { lastAt = performance.now(); posMs = Math.max(0, ms); },
@@ -63,7 +63,7 @@ const WATCH_HTML = `<!doctype html><html lang="id"><head><meta charset="utf-8"><
     document.getElementById('mock-play').addEventListener('click', () => player.play());
     document.getElementById('mock-fwd').addEventListener('click', () => player.seek(player.getCurrentTime() + 30_000));
     document.getElementById('mock-rew').addEventListener('click', () => player.seek(10_000));
-    window.__nfMock = { player, get playing() { return playing; }, get pos() { return curMs() / 1000; } };
+    window.__nfMock = { player, setLoading: (v) => { curMs(); loading = !!v; }, get playing() { return playing; }, get pos() { return curMs() / 1000; } };
     window.netflix = {
       appContext: { state: { playerApp: { getAPI: () => ({ videoPlayer: { getAllPlayerSessionIds: () => ['watch-81296027'], getVideoPlayerBySessionId: () => player } }) } } },
     };
@@ -152,7 +152,12 @@ await s.step('mengetik & menekan sidebar atau glitch pemutar tanpa klik pengguna
   await a.keyboard.press('Space');
   await a.keyboard.press('Enter');
   await until('pesan chat masuk ke Budi', () => fB.$$eval('.nb-text', (l) => l.some((e) => e.textContent.includes('halo teman'))));
-  // 2. Glitch pemutar lokal (pause/seek liar tanpa klik pengguna pada pemutar): tidak boleh disiarkan ke Budi!
+  // 2. Buffering/loading sementara di pemutar Ayu tidak boleh menjeda film Budi secara otomatis!
+  await a.evaluate(() => window.__nfMock.setLoading(true));
+  await sleep(1400);
+  assert.equal(await bWatch.evaluate(() => window.__nfMock.playing), true, 'buffering Ayu tidak boleh menjeda Budi');
+  await a.evaluate(() => window.__nfMock.setLoading(false));
+  // 3. Glitch pemutar lokal (pause/seek liar tanpa klik pengguna pada pemutar): tidak boleh disiarkan ke Budi!
   await a.evaluate(() => window.__nfMock.player.pause());
   await sleep(1800);
   assert.equal(await bWatch.evaluate(() => window.__nfMock.playing), true, 'Budi tidak boleh ikut terjeda oleh glitch tanpa klik pengguna');

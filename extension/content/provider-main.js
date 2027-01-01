@@ -37,6 +37,10 @@ if (adapter) {
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
     return Boolean(node.isContentEditable || node.closest?.('[contenteditable="true"], [contenteditable=""]'));
   };
+  // Tombol non-putar (volume, subtitle, audio, layar penuh, daftar episode) tidak boleh dianggap aksi play/pause/geser.
+  const isNonPlaybackControl = (node) => Boolean(node?.closest?.(
+    '[data-uia*="volume" i], [data-uia*="subtitle" i], [data-uia*="audio" i], [data-uia*="fullscreen" i], [data-uia*="flag" i], [data-uia*="episodes" i], [data-uia*="back-to-browse" i], [aria-label*="Volume" i], [aria-label*="Subtitle" i], [aria-label*="Audio" i], [aria-label*="Layar penuh" i], [aria-label*="Fullscreen" i]'
+  ));
   const noteSidebarUse = () => {
     lastSidebarAt = Date.now();
     lastPlayerGestureAt = 0;
@@ -49,6 +53,7 @@ if (adapter) {
     window.addEventListener(ev, (e) => {
       if (!e.isTrusted) return;
       if (isSidebarOrEditable(e.target)) { noteSidebarUse(); return; }
+      if (isNonPlaybackControl(e.target)) return;
       notePlayerGesture();
     }, true);
   }
@@ -66,7 +71,7 @@ if (adapter) {
   const hasPlayerGesture = () => {
     if (document.activeElement === sidebarFrame) return false;
     if (!lastPlayerGestureAt || lastPlayerGestureAt <= lastSidebarAt) return false;
-    return Date.now() - lastPlayerGestureAt < 2500;
+    return Date.now() - lastPlayerGestureAt < 1500;
   };
 
   const postSidebar = (data) => {
@@ -167,6 +172,7 @@ if (adapter) {
       serverNow: () => Date.now() + serverOffset,
       mayControl: () => mayControl,
       allowUserAction: () => hasPlayerGesture(),
+      reportBuffering: false,
       onBlocked: (on) => postSidebar({ action: 'blocked', on }),
       onDenied: () => postSidebar({ action: 'tell', text: 'Kontrol putar dikunci oleh host.' }),
     });
@@ -451,7 +457,9 @@ if (adapter) {
       attachPlayer(!!activeState?.fresh);
       if (activeState) activeState.fresh = false;
       controller?.resetReports();
-      controller?.setPlayback(m.playback, { force: true });
+      // Saat sambung ulang WebSocket dengan revisi putar yang sama, jangan paksa jeda/putar ulang pemutar yang sudah berjalan mulus.
+      const sameRev = m.again && controller?.playback && m.playback && controller.playback.rev === m.playback.rev;
+      if (!sameRev) controller?.setPlayback(m.playback, { force: true });
     } else if (m.action === 'playback') {
       controller?.setPlayback(m.playback, { mine: m.mine, force: m.force });
     } else if (m.action === 'video') {

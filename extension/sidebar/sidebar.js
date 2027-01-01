@@ -92,7 +92,8 @@ window.addEventListener('message', (e) => {
   if (e.source !== window.parent || !e.data || e.data.sbl !== 'host') return;
   const m = e.data;
   if (m.action === 'send' && panel) {
-    if (m.msg?.t === 'play' && !m.userGesture && (document.hasFocus() || Date.now() - lastSidebarAt < 1800)) return;
+    if (m.msg?.t === 'buffering' || m.msg?.t === 'ad') return;
+    if (m.msg?.t === 'play' && !m.userGesture && (document.hasFocus() || Date.now() - lastSidebarAt < 2500)) return;
     panel.send(m.msg);
   }
   else if (m.action === 'tell' && panel) panel.tell(m.text);

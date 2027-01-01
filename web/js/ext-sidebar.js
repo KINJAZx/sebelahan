@@ -55,6 +55,8 @@ async function getTicket() {
 }
 
 let panel = null;
+let lastRemotePlayAt = 0;
+let lastRemotePlayback = null;
 
 function mountPanel(id) {
   roomId = id;
@@ -70,11 +72,20 @@ function mountPanel(id) {
   panel
     .on('joined', (d) => {
       if (d.video?.service) provEl.textContent = serviceById(d.video.service)?.name || d.video.service;
+      lastRemotePlayAt = Date.now();
+      lastRemotePlayback = d.playback || null;
       postHost({ action: 'joined', ...d, isHost: panel.isHost, mayControl: panel.mayControl, serverOffset: panel.conn.clock.offset });
     })
     .on('clock', (offset) => postHost({ action: 'clock', offset }))
-    .on('playback', (d) => postHost({ action: 'playback', ...d }))
-    .on('video', (d) => postHost({ action: 'video', ...d }))
+    .on('playback', (d) => {
+      if (!d.mine) { lastRemotePlayAt = Date.now(); lastRemotePlayback = d.playback || null; }
+      postHost({ action: 'playback', ...d });
+    })
+    .on('video', (d) => {
+      lastRemotePlayAt = Date.now();
+      lastRemotePlayback = d.playback || null;
+      postHost({ action: 'video', ...d });
+    })
     .on('lock', () => postHost({ action: 'perm', isHost: panel.isHost, mayControl: panel.mayControl }))
     .on('host', () => postHost({ action: 'perm', isHost: panel.isHost, mayControl: panel.mayControl }))
     .on('chat', () => postHost({ action: 'chat' }))
@@ -114,8 +125,19 @@ window.addEventListener('message', (e) => {
     return;
   }
   if (m.action === 'send' && panel) {
-    // Pengaman ekstra untuk ekstensi lama (v1.1.0): jangan siarkan play/pause/seek bila pengguna sedang fokus/mengetik di sidebar.
-    if (m.msg?.t === 'play' && !m.userGesture && (document.hasFocus() || Date.now() - lastSidebarAt < 1800)) return;
+    // Jangan kirim status buffering/iklan ke server agar tidak pernah menjeda/memutar film semua orang secara otomatis.
+    if (m.msg?.t === 'buffering' || m.msg?.t === 'ad') return;
+    // Pengaman ekstra (termasuk untuk ekstensi v1.1.0 yang belum update):
+    // hanya aksi pengguna nyata yang boleh mengubah play/pause/seek, bukan sidebar fokus atau gema pasca-sinkronisasi.
+    if (m.msg?.t === 'play' && !m.userGesture) {
+      const now = Date.now();
+      if (document.hasFocus() || now - lastSidebarAt < 2500) return;
+      if (now - lastRemotePlayAt < 3500) return;
+      if (lastRemotePlayback && m.msg.playing === lastRemotePlayback.playing) {
+        const expected = lastRemotePlayback.position + (lastRemotePlayback.playing ? Math.max(0, (panel.conn?.serverNow?.() || now) - lastRemotePlayback.at) / 1000 : 0);
+        if (Math.abs((m.msg.position || 0) - expected) < 4) return;
+      }
+    }
     panel.send(m.msg);
   }
   else if (m.action === 'tell' && panel) panel.tell(m.text);
