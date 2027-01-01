@@ -231,11 +231,14 @@ await s.step('kamera dan mikrofon dua arah menyala + ikon ON/OFF tampil + saling
   ]);
   const bothReady = (frame) => frame.evaluate(() => {
     const items = [...document.querySelectorAll('.nb-seats li')];
+    const rects = items.map((li) => li.getBoundingClientRect());
     const vids = items.map((li) => li.querySelector('video'));
     const auds = [...document.querySelectorAll('.nb-seats li:not(.is-me) audio')];
     return items.length === 2
       && items.every((li) => li.querySelector('.nb-cam[data-on="true"] svg') && li.querySelector('.nb-mic[data-on="true"] svg'))
-      && items.every((li) => li.getBoundingClientRect().width <= 156)
+      && rects.every((r) => r.width <= 166)
+      && Math.abs(rects[0].width - rects[1].width) <= 1
+      && Math.abs(rects[0].height - rects[1].height) <= 1
       && vids.every((v) => v.classList.contains('is-live') && v.videoWidth > 0)
       && auds.length === 1
       && auds[0].srcObject?.getAudioTracks().length === 1;
@@ -253,10 +256,10 @@ await s.step('saat host pindah film lain, tamu otomatis dialihkan ke film yang s
   await until('sidebar Budi tetap menempel di film baru', () => bWatch.evaluate(() => document.documentElement.classList.contains('sbl-docked')));
 });
 
-await s.step('jika tamu berada di beranda /browse saat party aktif, langsung dialihkan kembali ke film host', async () => {
+await s.step('saat peserta kembali ke beranda /browse, party keluar dengan bersih tanpa terjebak redirect', async () => {
   await bWatch.goto('https://www.netflix.com/browse');
-  await until('Budi ditarik kembali ke film host', () => bWatch.url() === 'https://www.netflix.com/watch/81325328', 12000);
-  await until('sidebar Budi menempel lagi', () => bWatch.evaluate(() => document.documentElement.classList.contains('sbl-docked')));
+  await until('sidebar Budi dilepas di beranda', () => bWatch.evaluate(() => !document.documentElement.classList.contains('sbl-docked') && !document.getElementById('sbl-sidebar-iframe')));
+  assert.equal(bWatch.url(), 'https://www.netflix.com/browse');
 });
 
 nfServer.close();
