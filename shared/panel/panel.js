@@ -122,8 +122,8 @@ export class Panel extends EventTarget {
         for (const id of this.tiles.keys()) if (!this.members.has(id)) this.dropTile(id);
         this.log.replaceChildren(); this.lastFrom = null; for (const c of m.chat) this.addChat(c, true);
         this.setVideo(m.video);
-        this.mesh.reset(m.you, m.members);
         if (this.mesh.cam || this.mesh.mic) this.send({ t: 'media', cam: this.mesh.cam, mic: this.mesh.mic });
+        this.mesh.reset(m.you, m.members);
         for (const x of m.members) this.paintTile(x.id);
         this.paintTools(); this.hideCover();
         this.emit('joined', { room: m.room, video: m.video, playback: m.playback, again });
@@ -292,17 +292,20 @@ export class Panel extends EventTarget {
     if (bestV) {
       t.video.muted = true;
       t.video.play().catch(() => {});
-      // Jika dekoder Safari/Chrome belum memunculkan bingkai meski track aktif, segarkan srcObject sekali.
+      // Jika dekoder Safari/Chrome belum memunculkan bingkai meski track aktif (termasuk setelah TURN baru tersambung), segarkan srcObject hingga 2x.
       clearTimeout(t.videoKick);
-      t.videoKick = setTimeout(() => {
+      const kickDecode = (attempt = 0) => {
         if (this.ended || this.tiles.get(id) !== t) return;
         const tr = t.video.srcObject?.getVideoTracks()?.[0];
-        if (tr && tr.readyState === 'live' && !tr.muted && t.video.videoWidth === 0) {
+        if (!tr || tr.readyState !== 'live' || t.video.videoWidth > 0) return;
+        if (!tr.muted) {
           t.video.srcObject = new MediaStream([tr]);
           t.video.muted = true;
           t.video.play().catch(() => {});
         }
-      }, 1200);
+        if (attempt < 2) t.videoKick = setTimeout(() => kickDecode(attempt + 1), 1600);
+      };
+      t.videoKick = setTimeout(() => kickDecode(0), 1400);
     } else {
       clearTimeout(t.videoKick);
     }

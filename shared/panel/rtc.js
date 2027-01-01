@@ -13,11 +13,12 @@ const hasTurn = (list) => Array.isArray(list) && list.some((x) => {
 });
 
 /** Pakai ulang transceiver kosong bertipe sama (mis. recvonly dari teman) agar selalu maks. 1 jalur video & 1 jalur audio per peer. */
-function attachLocalTrack(pc, track, stream) {
-  if (pc.getSenders().some((s) => s.track === track)) return false;
+async function attachLocalTrack(pc, track, stream) {
+  if (pc.signalingState === 'closed' || pc.getSenders().some((s) => s.track === track)) return false;
   const reusable = pc.getTransceivers().find((tr) => !tr.stopped && tr.receiver?.track?.kind === track.kind && !tr.sender?.track);
   if (reusable) {
-    reusable.sender.replaceTrack(track).catch(() => {});
+    try { await reusable.sender.replaceTrack(track); } catch { /* lanjutkan */ }
+    if (pc.signalingState === 'closed' || reusable.stopped) return false;
     reusable.direction = 'sendrecv';
     return true;
   }
@@ -134,24 +135,27 @@ export class Mesh extends EventTarget {
       // Kabari status cam/mic ke server DULU sebelum offer WebRTC agar penerima sudah siap menampilkan video saat ontrack mendarat.
       this.emit('local');
       for (const id of this.online.keys()) this.peer(id);
-      for (const p of this.peers.values()) {
-        if (attachLocalTrack(p.pc, track, this.local)) p.scheduleNegotiate(false);
+      for (const p of [...this.peers.values()]) {
+        if (await attachLocalTrack(p.pc, track, this.local)) p.scheduleNegotiate(false);
       }
     } else {
-      for (const t of tracks()) { t.onended = null; t.stop(); this.unpublish(t); }
+      for (const t of tracks()) { t.onended = null; t.stop(); await this.unpublish(t); }
       this.emit('local');
     }
   }
-  unpublish(track) {
+  async unpublish(track) {
     this.local.removeTrack(track);
-    for (const p of this.peers.values()) {
+    for (const p of [...this.peers.values()]) {
+      if (p.pc.signalingState === 'closed') continue;
       let removed = false;
       for (const s of p.pc.getSenders()) {
         if (s.track === track) {
           const tr = p.pc.getTransceivers().find((x) => x.sender === s);
           if (tr && !tr.stopped) {
-            s.replaceTrack(null).catch(() => {});
-            tr.direction = tr.currentDirection === 'sendrecv' || tr.direction === 'sendrecv' ? 'recvonly' : 'inactive';
+            try { await s.replaceTrack(null); } catch { /* abaikan */ }
+            if (p.pc.signalingState !== 'closed' && !tr.stopped) {
+              tr.direction = tr.currentDirection === 'sendrecv' || tr.direction === 'sendrecv' ? 'recvonly' : 'inactive';
+            }
           } else {
             p.pc.removeTrack(s);
           }
@@ -290,11 +294,15 @@ export class Mesh extends EventTarget {
     const tryRestart = () => {
       if (!alive() || p.restarts >= 4) return;
       p.restarts++;
-      if (p.restarts === 3 && (this.cam || this.mic)) {
-        // Setelah 2x iceRestart tetap buntu, bangun ulang RTCPeerConnection secara bersih dengan TURN terbaru.
-        const fresh = this.renew(p, { deferTracks: false });
-        fresh.restarts = 3;
-        fresh.scheduleNegotiate(false);
+      if (p.restarts === 3) {
+        if (this.cam || this.mic) {
+          // Setelah 2x iceRestart tetap buntu, bangun ulang RTCPeerConnection secara bersih dengan TURN terbaru.
+          const fresh = this.renew(p, { deferTracks: false });
+          fresh.restarts = 3;
+          fresh.scheduleNegotiate(false);
+        } else {
+          p.poke();
+        }
         return;
       }
       if (this.cam || this.mic || pc.getTransceivers().length) {
@@ -349,7 +357,7 @@ export class Mesh extends EventTarget {
     };
 
     if (!deferTracks) {
-      for (const t of this.local.getTracks()) attachLocalTrack(pc, t, this.local);
+      for (const t of this.local.getTracks()) pc.addTrack(t, this.local);
     }
     return p;
   }
@@ -412,13 +420,14 @@ export class Mesh extends EventTarget {
           }
         }
         await pc.setRemoteDescription(new RTCSessionDescription(description));
-        // Tambahkan track lokal setelah remote offer terpasang (pakai ulang transceiver bila ada) agar bebas tabrakan & duplikasi m-line di Safari.
+        // Tambahkan track lokal setelah remote offer terpasang (tunggu replaceTrack selesai) agar bebas tabrakan & duplikasi m-line di Safari/Chrome.
         if (description.type === 'offer') {
           let addedNew = false;
           for (const t of this.local.getTracks()) {
             const hadTransceiver = pc.getTransceivers().some((tr) => !tr.stopped && tr.receiver?.track?.kind === t.kind && !tr.sender?.track);
-            if (attachLocalTrack(pc, t, this.local) && !hadTransceiver) addedNew = true;
+            if (await attachLocalTrack(pc, t, this.local) && !hadTransceiver) addedNew = true;
           }
+          if (pc.signalingState !== 'have-remote-offer') return;
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
           const desc = pc.localDescription?.toJSON ? pc.localDescription.toJSON() : { type: answer.type, sdp: answer.sdp };

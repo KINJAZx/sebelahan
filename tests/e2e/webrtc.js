@@ -25,13 +25,17 @@ const remoteVideoLive = (page, count) => page.$$eval('.nb-seats li:not(.is-me) v
 const remoteAudioLive = (page, count) => page.$$eval('.nb-seats li:not(.is-me) audio', (list, n) =>
   list.filter((el) => el.srcObject?.getAudioTracks().some((t) => t.readyState !== 'ended') && !el.muted && !el.paused).length >= n, count);
 
-await s.step('A dan B menyalakan kamera & mic serentak (glare) -> keduanya saling melihat dan mendengar dengan videoWidth > 0', async () => {
+await s.step('media asimetris: A kamera saja, B mic saja -> saling lihat/dengar lalu keduanya nyalakan sisanya serentak', async () => {
+  await a.click('.nb-tool:nth-child(2)');
+  await b.click('.nb-tool:nth-child(1)');
   await Promise.all([
-    a.click('.nb-tool:nth-child(2)'),
-    a.click('.nb-tool:nth-child(1)'),
-    b.click('.nb-tool:nth-child(2)'),
-    b.click('.nb-tool:nth-child(1)'),
+    until('B melihat kamera A (A cam only)', () => remoteVideoLive(b, 1)),
+    until('C melihat kamera A (A cam only)', () => remoteVideoLive(c, 1)),
+    until('A mendengar mic B (B mic only)', () => remoteAudioLive(a, 1)),
+    until('C mendengar mic B (B mic only)', () => remoteAudioLive(c, 1)),
   ]);
+  // Sekarang A nyalakan mic & B nyalakan kamera serentak (memakai ulang transceiver recvonly -> sendrecv!)
+  await Promise.all([a.click('.nb-tool:nth-child(1)'), b.click('.nb-tool:nth-child(2)')]);
   await Promise.all([
     until('kamera lokal A aktif', () => a.$eval('.is-me video', (v) => v.classList.contains('is-live') && v.videoWidth > 0)),
     until('kamera lokal B aktif', () => b.$eval('.is-me video', (v) => v.classList.contains('is-live') && v.videoWidth > 0)),
