@@ -17,6 +17,9 @@ export class Mesh extends EventTarget {
     this.peers = new Map();
     this.local = new MediaStream();
   }
+  setIceServers(list) {
+    if (Array.isArray(list) && list.length) this.iceServers = list;
+  }
   emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
   get cam() { return this.local.getVideoTracks().length > 0; }
   get mic() { return this.local.getAudioTracks().length > 0; }

@@ -3,27 +3,38 @@ import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { kembar } from './db.js';
 import { cleanText, randomId } from './rooms.js';
+import { Semaphore } from './security.js';
 
 const derive = promisify(scrypt);
 const COST = { N: 32768, r: 8, p: 1, maxmem: 128 * 1024 * 1024 };
 const DAY = 86_400_000;
 const TTL = 30 * DAY;
 const TICKET_TTL = 45_000;
+const MAX_SESSIONS = 12;
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 
 export class AccountError extends Error {
   constructor(field, message, status = 400) { super(message); Object.assign(this, { field, status }); }
 }
 
-async function hashSecret(secret) {
-  const salt = randomBytes(16);
-  return `${salt.toString('base64')}.${(await derive(secret, salt, 32, COST)).toString('base64')}`;
+function makeKdf(sem) {
+  const run = (secret, salt) => sem.run(() => derive(secret, salt, 32, COST)).catch((err) => {
+    if (err?.code === 'OVERLOAD') throw new AccountError(null, 'Server sedang sibuk. Tunggu beberapa detik, lalu coba lagi.', 503);
+    throw err;
+  });
+  return {
+    async hash(secret) {
+      const salt = randomBytes(16);
+      return `${salt.toString('base64')}.${(await run(secret, salt)).toString('base64')}`;
+    },
+    async matches(secret, stored) {
+      const [salt, hash] = stored.split('.').map((x) => Buffer.from(x, 'base64'));
+      return timingSafeEqual(await run(secret, salt), hash);
+    },
+  };
 }
-async function matches(secret, stored) {
-  const [salt, hash] = stored.split('.').map((x) => Buffer.from(x, 'base64'));
-  return timingSafeEqual(await derive(secret, salt, 32, COST), hash);
-}
-const DUMMY = hashSecret('tidak-dipakai');
+const DEFAULT_SEM = new Semaphore({ max: 4, maxQueue: 16, waitMs: 5000 });
+const DUMMY = makeKdf(DEFAULT_SEM).hash('tidak-dipakai');
 
 const readEmail = (v) => {
   const email = typeof v === 'string' ? v.trim().toLowerCase() : '';
@@ -47,7 +58,11 @@ const cleanCode = (v) => (typeof v === 'string' ? v.toLowerCase().replace(/[^a-z
 const kursi = (seat) => (Number.isInteger(seat) && seat >= 0 && seat < 6 ? seat : Math.floor(Math.random() * 6));
 
 export class Accounts {
-  constructor(db, { now = Date.now } = {}) { this.db = db; this.now = now; }
+  constructor(db, { now = Date.now, scryptSemaphore = DEFAULT_SEM } = {}) {
+    this.db = db;
+    this.now = now;
+    this.kdf = makeKdf(scryptSemaphore);
+  }
   byId(id) { return this.db.satu('SELECT * FROM users WHERE id=$1', [id]); }
   byEmail(email) { return this.db.satu('SELECT * FROM users WHERE email=$1', [email]); }
   byGoogle(sub) { return this.db.satu('SELECT * FROM users WHERE google=$1', [sub]); }
@@ -62,12 +77,13 @@ export class Accounts {
     const terpakai = () => new AccountError('email', 'Email itu sudah terdaftar. Silakan masuk.', 409);
     if (await this.byEmail(mail)) throw terpakai();
     const recovery = newRecovery();
-    const [p, r] = await Promise.all([hashSecret(pass), hashSecret(cleanCode(recovery))]);
+    const p = await this.kdf.hash(pass);
+    const r = await this.kdf.hash(cleanCode(recovery));
     const user = await this.tambah({ email: mail, name: nick, seat, pass: p, recovery: r }); if (!user) throw terpakai();
     return { user: this.view(user), recovery };
   }
   async check(user, password) {
-    const ok = await matches(plain(password), user?.pass || await DUMMY);
+    const ok = await this.kdf.matches(plain(password), user?.pass || await DUMMY);
     return ok && !!user?.pass;
   }
   async login({ email, password } = {}) {
@@ -78,7 +94,7 @@ export class Accounts {
   async recover({ email, code, password } = {}) {
     const pass = readPassword(password);
     const user = await this.byEmail(plain(email).trim().toLowerCase());
-    if (!await matches(cleanCode(code), user?.recovery || await DUMMY) || !user?.recovery) throw new AccountError('code', "Email dan kode pemulihannya tidak cocok.", 401);
+    if (!await this.kdf.matches(cleanCode(code), user?.recovery || await DUMMY) || !user?.recovery) throw new AccountError('code', "Email dan kode pemulihannya tidak cocok.", 401);
     return { user: this.view(user), recovery: await this.setPassword(user.id, pass) };
   }
   /**
@@ -110,7 +126,8 @@ export class Accounts {
   /** Mengganti sandi selalu mengeluarkan semua perangkat dan membuat kode pemulihan baru. */
   async setPassword(uid, pass) {
     const recovery = newRecovery();
-    const [p, r] = await Promise.all([hashSecret(pass), hashSecret(cleanCode(recovery))]);
+    const p = await this.kdf.hash(pass);
+    const r = await this.kdf.hash(cleanCode(recovery));
     await this.rahasia(uid, p, r); return recovery;
   }
   rahasia(uid, pass, recovery) { return this.db.tx(async (q) => { await q('UPDATE users SET pass=$1, recovery=$2 WHERE id=$3', [pass, recovery, uid]); await q('DELETE FROM sessions WHERE uid=$1', [uid]); await q('DELETE FROM ext_tickets WHERE uid=$1', [uid]); }); }
@@ -128,7 +145,10 @@ export class Accounts {
 
   async openSession(uid) {
     const token = randomBytes(32).toString('base64url');
-    await this.db.q('INSERT INTO sessions(hash,uid,expires_at) VALUES($1,$2,$3)', [sha(token), uid, this.now() + TTL]); return token;
+    await this.db.q('INSERT INTO sessions(hash,uid,expires_at) VALUES($1,$2,$3)', [sha(token), uid, this.now() + TTL]);
+    // Batasi maksimal 12 sesi aktif per akun agar spam login tidak menumpuk baris database.
+    await this.db.q('DELETE FROM sessions WHERE uid=$1 AND hash NOT IN (SELECT hash FROM sessions WHERE uid=$1 ORDER BY expires_at DESC LIMIT $2)', [uid, MAX_SESSIONS]);
+    return token;
   }
   async session(token) {
     if (typeof token !== 'string' || !/^[\w-]{43}$/.test(token)) return null;

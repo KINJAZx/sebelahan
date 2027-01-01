@@ -18,6 +18,7 @@ import { Friends } from './friends.js';
 import { Kabar } from './kabar.js';
 import { YouTube } from './youtube.js';
 import { firebaseConfig, pemeriksaGoogle } from './google.js';
+import { DistributedLimiter, MemoryLimiter, sameSecret, secLog } from './security.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TYPES = {
@@ -56,6 +57,10 @@ const PAKAI_GOOGLE = ['/sign-in', '/sign-up', '/account'], izinGoogle = (fb) => 
 const attr = (s) => s.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 const terjemah = (req) => /(?:^|;\s*)googtrans=(?:\/|%2F)id(?:\/|%2F)[\w-]{2,12}(?:;|$)/i.test(req.headers.cookie || '');
 
+export function stunServers(env = process.env) {
+  return [{ urls: (env.STUN_URL || 'stun:stun.cloudflare.com:3478,stun:stun.l.google.com:19302').split(',') }];
+}
+
 export function iceServers(env = process.env, now = Date.now()) {
   const list = [{ urls: (env.STUN_URL || 'stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302,stun:stun.cloudflare.com:3478').split(',') }];
   if (env.TURN_URL && env.TURN_SECRET) {
@@ -74,8 +79,10 @@ async function resolveIceServers(env = process.env, now = Date.now()) {
   const metKey = env.METERED_APP_NAME && env.METERED_API_KEY ? `met:${env.METERED_APP_NAME}` : '';
   const cacheKey = `${cfKey}|${metKey}`;
   if (!cfKey && !metKey) return base;
-  if (turnCache.key === cacheKey && turnCache.list && now - turnCache.at < 6 * 3600 * 1000) {
-    return [...base, ...turnCache.list];
+  // Cache pendek (30 menit) & TTL TURN 1 jam agar kredensial cepat kedaluwarsa bila sempat bocor.
+  if (turnCache.key === cacheKey && turnCache.list && now - turnCache.at < 30 * 60 * 1000) {
+    const stunOnly = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
+    return [...stunOnly, ...turnCache.list];
   }
   const extra = [];
   if (cfKey) {
@@ -83,7 +90,7 @@ async function resolveIceServers(env = process.env, now = Date.now()) {
       const r = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(env.CF_TURN_KEY_ID)}/credentials/generate-ice-servers`, {
         method: 'POST',
         headers: { authorization: `Bearer ${env.CF_TURN_API_TOKEN}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ ttl: 86400 }),
+        body: JSON.stringify({ ttl: 3600 }),
         signal: AbortSignal.timeout(4000),
       });
       if (r.ok) {
@@ -131,28 +138,64 @@ class Bucket {
 }
 
 /** `pindah`: umur soket sebelum diminta berpindah, untuk tempat yang memutus koneksi lama (Vercel: 5 menit). */
-export function createApp({ env = process.env, now = Date.now, log = console, google, jedaStatus, ambil, pindah = env.VERCEL ? 250_000 : 0,
+export function createApp({ env = process.env, now = Date.now, log = console, google, jedaStatus, ambil, scryptSemaphore, pindah = env.VERCEL ? 250_000 : 0,
   db = new Db({ url: env.DATABASE_URL, langsung: env.DATABASE_URL_UNPOOLED || env.DATABASE_URL, dir: env.DATA_DIR, vercel: !!env.VERCEL }) } = {}) {
-  const accounts = new Accounts(db, { now }), friends = new Friends(db, { now }), pos = new Pos({ db, now, log }), ruang = new Ruang({ db, pos, now }), kabar = new Kabar({ db, pos, friends, ruang, now, jeda: jedaStatus });
+  const accounts = new Accounts(db, { now, ...(scryptSemaphore ? { scryptSemaphore } : {}) }), friends = new Friends(db, { now }), pos = new Pos({ db, now, log }), ruang = new Ruang({ db, pos, now }), kabar = new Kabar({ db, pos, friends, ruang, now, jeda: jedaStatus });
   const firebase = firebaseConfig(env); google ||= firebase && pemeriksaGoogle(firebase.projectId);
   const youtube = new YouTube({ key: env.YOUTUBE_API_KEY, ambil });
   const secure = (env.PUBLIC_URL || '').startsWith('https:');
-  const buckets = new Map();
-  const allow = (key, size, perSec) => {
-    if (!buckets.has(key)) buckets.set(key, new Bucket(size, perSec));
-    return buckets.get(key).take();
+  const originSecret = (env.ORIGIN_SECRET || '').trim();
+  const requireOrigin = secure || !!env.VERCEL || env.REQUIRE_ORIGIN === '1';
+  const maxWsPerIp = Number(env.MAX_WS_PER_IP) || (env.MODE_UJI ? 60 : 12);
+  const wsAuthTimeoutMs = Number(env.WS_AUTH_TIMEOUT_MS) || 10_000;
+  const memLimiter = new MemoryLimiter({ maxKeys: Number(env.MAX_RATE_KEYS) || 10_000, now });
+  const distLimiter = new DistributedLimiter({ db, now });
+  const allow = (key, size, perSec) => memLimiter.take(key, size, perSec).ok;
+  const allowDist = async (key, limit, windowMs, res) => {
+    const r = await distLimiter.take(key, limit, windowMs);
+    if (!r.ok && res) res.setHeader('retry-after', String(r.retryAfter));
+    return r.ok;
   };
-  const ipOf = (req) => (env.TRUST_PROXY && (String(req.headers['cf-connecting-ip'] || '').trim() || (req.headers['x-forwarded-for'] || '').split(',').at(-1).trim())) || req.socket.remoteAddress || '';
-  const cookieOf = (req) => (new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]+)`).exec(req.headers.cookie || '') || [])[1];
+  const originVerified = (req) => !originSecret || sameSecret(String(req.headers['x-origin-verify'] || ''), originSecret);
+  const canTrustCfIp = (req) => (originSecret ? originVerified(req) : !!env.TRUST_PROXY);
+  const ipOf = (req) => (canTrustCfIp(req) && (String(req.headers['cf-connecting-ip'] || '').trim() || (req.headers['x-forwarded-for'] || '').split(',').at(-1).trim())) || req.socket.remoteAddress || '';
+  const SEC_COOKIE = `__Host-${COOKIE}`;
+  const readCookieVal = (raw, name) => (new RegExp(`(?:^|;\\s*)${name.replace('-', '\\-')}=([\\w-]+)`).exec(raw || '') || [])[1];
+  const cookieOf = (req) => (secure ? readCookieVal(req.headers.cookie, SEC_COOKIE) : null) || readCookieVal(req.headers.cookie, COOKIE);
   const bearerOf = (req) => (/^Bearer\s+([\w-]{43})$/.exec(req.headers.authorization || '') || [])[1];
   const userOf = (req) => accounts.session(cookieOf(req));
   const extUserOf = async (req) => (await userOf(req)) || accounts.session(bearerOf(req));
-  const setCookie = (res, token) => res.setHeader('set-cookie', `${COOKIE}=${token || ''}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${token ? 30 * 86400 : 0}${secure ? '; Secure' : ''}`);
+  const setCookie = (res, token) => {
+    if (secure) {
+      const main = `${SEC_COOKIE}=${token || ''}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${token ? 30 * 86400 : 0}; Secure`;
+      // Hapus cookie `sesi` lama saat keluar atau migrasi ke __Host-sesi agar tidak ada sesi ganda.
+      const clearOld = `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure`;
+      res.setHeader('set-cookie', [main, clearOld]);
+      return;
+    }
+    res.setHeader('set-cookie', `${COOKIE}=${token || ''}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${token ? 30 * 86400 : 0}`);
+  };
   const kickUser = (uid) => pos.kirim([['x', uid]]);
 
   async function readBody(req) {
+    const ct = String(req.headers['content-type'] || '').toLowerCase();
     const parts = []; let size = 0;
-    for await (const c of req) { size += c.length; if (size > 8192) throw new AccountError(null, 'Permintaan itu terlalu besar.', 413); parts.push(c); }
+    const deadline = setTimeout(() => req.destroy(new Error('timeout')), 8000);
+    try {
+      for await (const c of req) {
+        size += c.length;
+        if (size > 8192) throw new AccountError(null, 'Permintaan itu terlalu besar.', 413);
+        parts.push(c);
+      }
+    } catch (err) {
+      if (err instanceof AccountError) throw err;
+      throw new AccountError(null, 'Permintaan terlalu lama dikirim.', 408);
+    } finally {
+      clearTimeout(deadline);
+    }
+    if (size > 0 && !ct.includes('application/json')) {
+      throw new AccountError(null, 'Format permintaan harus JSON.', 415);
+    }
     let body; try { body = JSON.parse(Buffer.concat(parts).toString() || '{}'); } catch { body = null; }
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new AccountError(null, 'Permintaan itu tidak bisa dibaca.');
     return body;
@@ -179,12 +222,14 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
   };
 
   async function post(req, res, p) {
+    const ip = ipOf(req);
     if (p === '/api/ext/session') {
       // Hanya dipanggil same-origin dari skrip konten di sebelahan.com agar Safari (ITP/SameSite) tetap mengenali login pengguna.
       let same = false; try { same = new URL(req.headers.origin).host === req.headers.host; } catch { /* tolak */ }
       if (!same) return json(res, 403, { error: 'origin' });
       const user = await userOf(req);
       if (!user) return json(res, 200, { user: null, token: null });
+      if (!await allowDist(`extses:${user.id}`, 20, 5 * 60_000, res)) throw new AccountError(null, 'Terlalu banyak permintaan sesi. Tunggu sebentar.', 429);
       return json(res, 200, { user, token: await accounts.openSession(user.id) });
     }
     if (p === '/api/ext/logout') {
@@ -200,11 +245,11 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
       const user = await extUserOf(req);
       if (!user) throw new AccountError(null, `Masuk ke ${MEREK} dulu.`, 401);
       if (p === '/api/ext/ticket') {
-        if (!allow(`tiket:${user.id}`, 30, 1)) throw new AccountError(null, 'Terlalu banyak permintaan sambungan. Tunggu sebentar.', 429);
+        if (!allow(`tiket:${user.id}`, 30, 1) || !await allowDist(`tiket:${user.id}`, 40, 60_000, res)) throw new AccountError(null, 'Terlalu banyak permintaan sambungan. Tunggu sebentar.', 429);
         return json(res, 200, { ticket: await accounts.openExtTicket(user.id), user });
       }
       const body = await readBody(req);
-      if (!allow(`party:${user.id}`, 10, 1 / 20)) throw new AccountError(null, 'Kamu baru saja memulai banyak party. Tunggu sebentar, lalu coba lagi.', 429);
+      if (!allow(`party:${user.id}`, 10, 1 / 20) || !await allowDist(`party:${user.id}`, 15, 5 * 60_000, res)) throw new AccountError(null, 'Kamu baru saja memulai banyak party. Tunggu sebentar, lalu coba lagi.', 429);
       const hit = typeof body.url === 'string' ? resolveVideo(body.url) : null;
       if (!hit || !hit.videoId) throw new AccountError('url', 'Putar filmnya dulu, baru buat party.');
       try { const room = await ruang.buat(user, { ...body, url: hit.url }); return json(res, 200, { room: room.id, video: room.video }); } catch (err) { if (err instanceof PartyError) throw new AccountError('url', err.message); throw err; }
@@ -212,21 +257,32 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
     // Permintaan yang mengubah data hanya diterima dari halaman Sebelahan sendiri.
     let same = false; try { same = new URL(req.headers.origin).host === req.headers.host; } catch { /* tanpa Origin: tolak */ }
     if (!same) return json(res, 403, { error: 'origin' });
+    if (p === '/api/google' && !google) throw new AccountError(null, 'Masuk dengan Google belum disambungkan. Sementara ini, pakai email.', 503);
     const body = await readBody(req);
     const enter = async (user, extra = {}) => { setCookie(res, await accounts.openSession(user.id)); return json(res, 200, { user, ...extra }); };
     if (['/api/daftar', '/api/masuk', '/api/pulihkan'].includes(p)) {
       const mail = typeof body.email === 'string' ? body.email.trim().toLowerCase().slice(0, 254) : '';
-      if (!allow(`ip:${ipOf(req)}`, 20, 0.2) || !allow(`mail:${mail}`, 8, 1 / 30)) throw new AccountError(null, 'Terlalu banyak percobaan. Tunggu satu menit, lalu coba lagi.', 429);
+      const okIp = allow(`ip:${ip}`, 20, 0.2) && await allowDist(`auth:ip:${ip}`, 25, 5 * 60_000, res);
+      const okMail = allow(`mail:${mail}`, 8, 1 / 30) && await allowDist(`auth:mail:${mail}`, 10, 5 * 60_000, res);
+      if (!okIp || !okMail) {
+        secLog(log, 'rate_limited', { path: p, ip });
+        throw new AccountError(null, 'Terlalu banyak percobaan. Tunggu satu menit, lalu coba lagi.', 429);
+      }
       if (p === '/api/masuk') return enter(await accounts.login(body));
       const { user, recovery } = p === '/api/daftar' ? await accounts.register(body) : await accounts.recover(body);
-      if (p === '/api/pulihkan') await kickUser(user.id);
+      if (p === '/api/pulihkan') { secLog(log, 'account_recovered', { uid: user.id, ip }); await kickUser(user.id); }
       return enter(user, { recovery });
     }
     if (p === '/api/google') {
       if (!google) throw new AccountError(null, 'Masuk dengan Google belum disambungkan. Sementara ini, pakai email.', 503);
-      if (!allow(`ip:${ipOf(req)}`, 20, 0.2)) throw new AccountError(null, 'Terlalu banyak percobaan. Tunggu satu menit, lalu coba lagi.', 429);
+      if (!allow(`ip:${ip}`, 20, 0.2) || !await allowDist(`auth:ip:${ip}`, 25, 5 * 60_000, res)) {
+        secLog(log, 'rate_limited', { path: p, ip });
+        throw new AccountError(null, 'Terlalu banyak percobaan. Tunggu satu menit, lalu coba lagi.', 429);
+      }
       const claims = await google(body.token);
-      if (body.password !== undefined && !allow(`mail:${claims.email.toLowerCase()}`, 8, 1 / 30)) throw new AccountError(null, 'Terlalu banyak percobaan. Tunggu satu menit, lalu coba lagi.', 429);
+      if (body.password !== undefined && (!allow(`mail:${claims.email.toLowerCase()}`, 8, 1 / 30) || !await allowDist(`auth:mail:${claims.email.toLowerCase()}`, 10, 5 * 60_000, res))) {
+        throw new AccountError(null, 'Terlalu banyak percobaan. Tunggu satu menit, lalu coba lagi.', 429);
+      }
       const { user, replaced } = await accounts.google(claims, body); if (replaced) await kickUser(user.id);
       return enter(user);
     }
@@ -235,7 +291,7 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
     if (!user) throw new AccountError(null, `Masuk ke ${MEREK} dulu.`, 401);
     if (p === '/api/saya') return json(res, 200, { user: await accounts.updateProfile(user.id, body) });
     if (p === '/api/party') {
-      if (!allow(`party:${user.id}`, 10, 1 / 20)) throw new AccountError(null, 'Kamu baru saja memulai banyak party. Tunggu sebentar, lalu coba lagi.', 429);
+      if (!allow(`party:${user.id}`, 10, 1 / 20) || !await allowDist(`party:${user.id}`, 15, 5 * 60_000, res)) throw new AccountError(null, 'Kamu baru saja memulai banyak party. Tunggu sebentar, lalu coba lagi.', 429);
       try { const room = await ruang.buat(user, body); return json(res, 200, { room: room.id, video: room.video }); } catch (err) { if (err instanceof PartyError) throw new AccountError('url', err.message); throw err; }
     }
     if (p === '/api/teman') {
@@ -251,7 +307,7 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
     if (p === '/api/kabar') { if (typeof body.abaikan === 'string') await kabar.abaikan(user.id, body.abaikan); return json(res, 200, { ok: true }); }
     if (!allow(`uid:${user.id}`, 8, 1 / 30)) throw new AccountError(null, 'Terlalu banyak percobaan. Tunggu satu menit, lalu coba lagi.', 429);
     if (p === '/api/sandi') { const recovery = await accounts.changePassword(user.id, body); await kickUser(user.id); return enter(user, { recovery }); }
-    if (p === '/api/hapus-akun') { await accounts.remove(user.id, body, google && body.token ? (await google(body.token)).sub : null); await kickUser(user.id); setCookie(res, null); return json(res, 200, { ok: true }); }
+    if (p === '/api/hapus-akun') { await accounts.remove(user.id, body, google && body.token ? (await google(body.token)).sub : null); secLog(log, 'account_deleted', { uid: user.id, ip }); await kickUser(user.id); setCookie(res, null); return json(res, 200, { ok: true }); }
     return json(res, 404, { error: 'not found' });
   }
 
@@ -315,27 +371,47 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
       res.setHeader('x-content-type-options', 'nosniff');
       res.setHeader('referrer-policy', 'strict-origin-when-cross-origin');
       res.setHeader('permissions-policy', 'camera=(self), microphone=(self), geolocation=()');
-      res.setHeader('content-security-policy', terjemah(req) ? CSP_TERJEMAH : CSP);
-      if ((env.PUBLIC_URL || '').startsWith('https:')) res.setHeader('strict-transport-security', 'max-age=31536000');
+      res.setHeader('x-frame-options', 'DENY');
+      res.setHeader('cross-origin-opener-policy', 'same-origin-allow-popups');
+      res.setHeader('cross-origin-resource-policy', 'same-site');
+      res.setHeader('x-permitted-cross-domain-policies', 'none');
+      const baseCsp = (terjemah(req) ? CSP_TERJEMAH : CSP) + (secure ? '; upgrade-insecure-requests' : '');
+      res.setHeader('content-security-policy', baseCsp);
+      if (secure) res.setHeader('strict-transport-security', 'max-age=31536000; includeSubDomains; preload');
+      if (!originVerified(req)) {
+        secLog(log, 'origin_mismatch', { host: req.headers.host, path: req.url?.slice(0, 80) });
+        return json(res, 403, { error: 'origin' });
+      }
       let p;
       try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { return json(res, 400, { error: 'url' }); }
-      if (firebase && PAKAI_GOOGLE.includes(p)) res.setHeader('content-security-policy', longgarkan(terjemah(req) ? CSP_TERJEMAH : CSP, izinGoogle(firebase)));
+      const ip = ipOf(req);
+      // Pembatas laju dasar per IP di memori berbatas agar banjir HTTP tidak membebani server/database.
+      if (!env.MODE_UJI && p.startsWith('/api/') && !allow(`api:${ip}`, 120, 4)) {
+        res.setHeader('retry-after', '5');
+        secLog(log, 'rate_limited', { path: p, ip });
+        return json(res, 429, { error: 'slow' });
+      }
+      if (firebase && PAKAI_GOOGLE.includes(p)) res.setHeader('content-security-policy', longgarkan(terjemah(req) ? CSP_TERJEMAH : CSP, izinGoogle(firebase)) + (secure ? '; upgrade-insecure-requests' : ''));
       if (req.method === 'OPTIONS' && (p.startsWith('/api/ext/') || p === '/api/config') && corsExt(req, res)) return res.writeHead(204).end();
       if (req.method === 'POST' && p.startsWith('/api/')) return await post(req, res, p);
       if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method' });
       if (p === '/api/ext/me') {
         corsExt(req, res);
+        res.setHeader('cross-origin-resource-policy', 'cross-origin');
         return json(res, 200, { user: await extUserOf(req) });
       }
       if (p === '/api/ext/version') {
         corsExt(req, res);
+        res.setHeader('cross-origin-resource-policy', 'cross-origin');
         return json(res, 200, { version: EXT_VERSION, safariZip: '/download/sebelahan-safari.zip', chromeZip: '/download/sebelahan-extension.zip', installSh: '/install-safari.sh' });
       }
       if (p === '/ext-sidebar' || p === '/ext-popup') {
+        res.removeHeader('x-frame-options');
+        res.setHeader('cross-origin-resource-policy', 'cross-origin');
         const ancestors = p === '/ext-sidebar'
           ? [...EXT_PROVIDERS, ...(!env.VERCEL ? ['http://localhost:*', 'http://127.0.0.1:*'] : [])].join(' ')
           : 'chrome-extension://* safari-web-extension://*';
-        res.setHeader('content-security-policy', CSP.replace("frame-ancestors 'none'", `frame-ancestors ${ancestors}`));
+        res.setHeader('content-security-policy', CSP.replace("frame-ancestors 'none'", `frame-ancestors ${ancestors}`) + (secure ? '; upgrade-insecure-requests' : ''));
         if (p === '/ext-sidebar') res.setHeader('permissions-policy', 'camera=*, microphone=*, autoplay=*, clipboard-write=*');
         const html = (await readFile(path.join(ROOT, 'web', p === '/ext-sidebar' ? 'ext-sidebar.html' : 'ext-popup.html'), 'utf8')).replaceAll('{{merek}}', MEREK);
         return res.writeHead(200, { 'content-type': TYPES['.html'], 'cache-control': 'private, no-store' }).end(req.method === 'HEAD' ? undefined : html);
@@ -356,14 +432,23 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
         return json(res, 200, { video: kata ? await youtube.cari(kata) : await youtube.beranda() });
       }
       if (p.startsWith('/api/teman/link/')) {
-        if (!allow(`link:${ipOf(req)}`, 30, 0.5)) return json(res, 429, { error: 'slow' });
+        if (!allow(`link:${ip}`, 30, 0.5)) return json(res, 429, { error: 'slow' });
         const pemilik = await friends.byCode(p.slice(16)), user = await userOf(req); if (!pemilik) return json(res, 404, { error: 'gone' });
         return json(res, 200, { name: pemilik.name, seat: pemilik.seat, rel: !user ? null : user.id === pemilik.id ? 'saya' : await friends.relation(user.id, pemilik.id) });
       }
       if (p === '/api/health') return json(res, 200, { ok: true });
-      if (p === '/api/config') { corsExt(req, res); return json(res, 200, { iceServers: await resolveIceServers(env, now()) }); }
+      if (p === '/api/config') {
+        corsExt(req, res);
+        res.setHeader('cross-origin-resource-policy', 'cross-origin');
+        const user = await extUserOf(req);
+        // Kredensial Cloudflare TURN hanya diberikan ke pengguna yang sudah masuk agar kuota 1.000 GB tidak bisa dicuri anonim.
+        if (!user) return json(res, 200, { iceServers: stunServers(env) });
+        if (!allow(`cfg:${user.id}`, 20, 0.2) || !await allowDist(`cfg:${user.id}`, 30, 5 * 60_000, res)) return json(res, 429, { error: 'slow' });
+        return json(res, 200, { iceServers: await resolveIceServers(env, now()) });
+      }
       const room = /^\/api\/ruang\/([a-z0-9]{10})$/.exec(p);
       if (room) {
+        if (!allow(`ruang:${ip}`, 40, 1)) return json(res, 429, { error: 'slow' });
         const info = await ruang.info(room[1]);
         return info ? json(res, 200, info) : json(res, 404, { error: 'gone' });
       }
@@ -379,15 +464,24 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
       const rel = p.startsWith('/uji/') ? p.slice(4) : p;
       const file = path.join(base, rel);
       const jail = p.startsWith('/shared/') ? path.join(ROOT, 'shared') : base;
-      if (!p.includes('\0') && !p.endsWith('.html') && file.startsWith(jail + path.sep) && await serveFile(req, res, file)) return;
+      const fileHead = p.startsWith('/shared/') || p.startsWith('/assets/') || p.startsWith('/css/') || p.startsWith('/js/')
+        ? { 'cross-origin-resource-policy': 'cross-origin' } : {};
+      if (!p.includes('\0') && !p.endsWith('.html') && file.startsWith(jail + path.sep) && await serveFile(req, res, file, fileHead)) return;
       res.statusCode = 404;
       await serve404(req, res);
     } catch (err) {
-      if (err instanceof AccountError && !res.headersSent) return json(res, err.status, { error: err.message, field: err.field });
+      if (err instanceof AccountError && !res.headersSent) {
+        if (err.status === 503) { res.setHeader('retry-after', '3'); secLog(log, 'scrypt_overload', { path: req.url?.slice(0, 60) }); }
+        return json(res, err.status, { error: err.message, field: err.field });
+      }
       log.error('[http]', err);
       if (!res.headersSent) json(res, 500, { error: 'server' }); else res.destroy();
     }
   });
+  // Proteksi Slowloris: batas waktu header & body permintaan HTTP.
+  server.headersTimeout = 10_000;
+  server.requestTimeout = 20_000;
+  server.keepAliveTimeout = 15_000;
   async function serve404(req, res) {
     if (!(req.headers.accept || '').includes('text/html')) return json(res, 404, { error: 'not found' });
     return servePage(req, res, '404.html', await userOf(req), 404);
@@ -395,21 +489,38 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
 
   function originOk(req, ticket = null) {
     const o = req.headers.origin;
-    if (!o) return true;
+    if (!o) return !requireOrigin;
     if (allowedOrigins.includes(o)) return true;
     if (ticket && /^[\w-]{43}$/.test(ticket) && isExtOrigin(o)) return true;
     try { return new URL(o).host === req.headers.host; } catch { return false; }
   }
 
+  const wsPerIp = new Map();
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
   server.on('upgrade', (req, socket, head) => {
     socket.on('error', () => socket.destroy());
+    if (!originVerified(req)) {
+      secLog(log, 'origin_mismatch', { ws: true, host: req.headers.host });
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      return;
+    }
     const u = new URL(req.url, 'http://x');
     if (u.pathname !== '/ws' || !originOk(req, u.searchParams.get('ticket'))) {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       return;
     }
-    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+    const ip = ipOf(req);
+    const cur = wsPerIp.get(ip) || 0;
+    if (cur >= maxWsPerIp || !allow(`wsup:${ip}`, env.MODE_UJI ? 120 : 25, env.MODE_UJI ? 4 : 0.5)) {
+      secLog(log, 'ws_flood_blocked', { ip, cur });
+      socket.end('HTTP/1.1 429 Too Many Requests\r\nRetry-After: 5\r\nConnection: close\r\n\r\n');
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      ws._ip = ip;
+      wsPerIp.set(ip, (wsPerIp.get(ip) || 0) + 1);
+      wss.emit('connection', ws, req);
+    });
   });
 
   // Vercel boleh membekukan mesin begitu soket terakhirnya tutup, jadi pekerjaan penutupnya dititipkan.
@@ -432,9 +543,21 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
     const general = new Bucket(60, 20), signal = new Bucket(400, 60), chat = new Bucket(6, 1), entry = new Bucket(5, 0.2);
     const send = (msg) => { if (ws.readyState === 1) ws.send(JSON.stringify(msg)); };
     const giliran = (fn) => { baris = baris.then(fn).catch((err) => { if (!hilang(err)) log.error('[ws]', err); }); return baris; };
+    // Putus soket anonim yang menggantung terlalu lama agar serangan WebSocket flood tidak menguras RAM.
+    const authTimer = setTimeout(() => {
+      if (!conn && ws.readyState === 1) {
+        secLog(log, 'ws_unauth_timeout', { ip: ws._ip });
+        ws.close(4008, 'auth-timeout');
+      }
+    }, wsAuthTimeoutMs);
     // Permintaan pindah; panel menyambung lewat soket baru sebelum soket ini diputus.
     const usia = pindah && setTimeout(() => { if (seat) send({ t: 'pindah' }); else ws.close(1012, 'pindah'); }, pindah * (0.9 + Math.random() * 0.1));
-    const hadir = async (user) => { if (conn) return; ws.uid = uid = user.id; conn = await pos.pasang({ uid, send, tutup: (kode) => ws.close(kode, 'server') }); };
+    const hadir = async (user) => {
+      if (conn) return;
+      clearTimeout(authTimer);
+      ws.uid = uid = user.id;
+      conn = await pos.pasang({ uid, send, tutup: (kode) => ws.close(kode, 'server') });
+    };
     ws.on('pong', () => { ws.alive = true; });
     ws.on('error', () => {});
     ws.on('message', (data, binary) => {
@@ -461,6 +584,8 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
           if (pemandu && await friends.isBlocked(pemandu, user.id)) throw new PartyError('tolak', 'Party ini tidak terbuka untukmu.');
           await pos.siap(); await hadir(user);
           seat = await ruang.ubah(id, (_, rooms, kirim) => { const { member } = rooms.join(user, { ...msg, room: id }, kirim(conn)); return { room: id, member: member.id, session: member.session, uid, name: member.name, seat: member.seat }; });
+          // Kirim kredensial TURN terautentikasi lewat WebSocket yang sudah diverifikasi (aman dari pencurian anonim & bebas blokir Safari ITP).
+          send({ t: 'config', iceServers: await resolveIceServers(env, now()) });
           await kabar.duduk(uid, conn, id); await kabar.kenalkan(id, seat.member, uid, conn);
           return;
         }
@@ -498,7 +623,15 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
         else { log.error('[ws]', err); send({ t: 'error', code: 'server', message: 'Ada masalah di server kami.' }); }
       }
     }
-    ws.on('close', () => { clearTimeout(usia); titip(giliran(async () => { if (!conn) return; pos.soket.delete(conn); await lepas({ conn, uid, ruang: seat?.room }); })); });
+    ws.on('close', () => {
+      clearTimeout(authTimer);
+      clearTimeout(usia);
+      if (ws._ip) {
+        const left = (wsPerIp.get(ws._ip) || 1) - 1;
+        if (left <= 0) wsPerIp.delete(ws._ip); else wsPerIp.set(ws._ip, left);
+      }
+      titip(giliran(async () => { if (!conn) return; pos.soket.delete(conn); await lepas({ conn, uid, ruang: seat?.room }); }));
+    });
   });
   /** Sambungan yang sudah tutup, entah baik-baik atau karena mesinnya mati. Kursi yang sudah pindah soket tidak ikut kosong. */
   async function lepas({ conn, uid, ruang: id }) {
@@ -517,7 +650,7 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
       const saat = now(); for (const { id } of await db.q('SELECT id FROM ruang WHERE bangun<=$1 LIMIT 100', [saat])) await ruang.ubah(id, () => {});
       await kabar.turunkan();
       if (detak % 10 === 0) { await pos.siap(); for (const s of await pos.denyut()) await lepas(s); }
-      if (detak % 300 === 0) { await accounts.sweep(); for (const [k, b] of buckets) if (Date.now() - b.at > 600_000) buckets.delete(k); }
+      if (detak % 300 === 0) { await accounts.sweep(); await distLimiter.sweep(); memLimiter.sweep(); }
     } catch (err) { log.error('[jaga]', err); } finally { detak++; sibuk = false; }
   }, Math.min(1000, jedaStatus || 1000));
   const stop = async () => {

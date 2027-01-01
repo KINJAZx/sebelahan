@@ -71,7 +71,10 @@ export class Panel extends EventTarget {
 
   async start(entry) {
     let iceServers = [];
-    try { iceServers = (await (await fetch(new URL('/api/config', this.server), this.getTicket ? { headers: { 'x-sebelahan-ext': '1' } } : {})).json()).iceServers; } catch { /* soket akan mencoba lagi dan menampilkan statusnya */ }
+    try {
+      const opts = this.getTicket ? { credentials: 'same-origin', headers: { 'x-sebelahan-ext': '1' } } : { credentials: 'same-origin' };
+      iceServers = (await (await fetch(new URL('/api/config', this.server), opts)).json()).iceServers;
+    } catch { /* soket akan mencoba lagi dan menerima konfigurasi TURN lewat koneksi terautentikasi */ }
     if (this.ended) return;
     this.conn = new Connection(this.server, { getTicket: this.getTicket });
     this.mesh = new Mesh({ send: (m) => this.send(m), iceServers });
@@ -118,6 +121,7 @@ export class Panel extends EventTarget {
       case 'chat': this.addChat(m.entry); if (!m.entry.system) { this.setTyping(m.entry.from, false); if (m.entry.from !== this.me) this.emit('chat', m.entry); } break;
       case 'react': this.showReaction(m.from, m.kode); break;
       case 'typing': this.setTyping(m.from, m.on); break;
+      case 'config': this.mesh?.setIceServers(m.iceServers); break;
       case 'signal': this.mesh.signal(m.from, m.data); break;
       case 'lock': this.locked = m.on; this.paintTools(); this.emit('lock', m.on); break;
       case 'hubungan': this.setRelations(m); break;
