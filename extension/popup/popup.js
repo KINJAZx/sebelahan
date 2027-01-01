@@ -42,7 +42,7 @@ function paintFallback(r) {
     akunBtn.textContent = 'Masuk';
     akunBtn.title = 'Masuk ke akun Sebelahan';
     akunBtn.classList.add('masuk');
-    akunBtn.onclick = () => { sendMsg({ type: 'OPEN_URL', url: `${server}/sign-in?next=%2Fstart` }); window.close(); };
+    akunBtn.onclick = () => { sendMsg({ type: 'OPEN_URL', url: `${server}/start` }); window.close(); };
   }
 }
 

@@ -100,6 +100,10 @@ test('daftar, masuk, dan keluar lewat API', async () => {
   const m = await call('/api/masuk', { email, password: PASS }); assert.equal(m.status, 200);
   const me = async (cookie) => (await (await fetch(`http://${base}/api/saya`, { headers: { cookie } })).json()).user;
   assert.equal((await me(m.cookie)).name, 'Sari');
+  for (const path of ['/start', '/api/saya']) {
+    const response = await fetch(`http://${base}${path}`, { headers: { cookie: m.cookie } });
+    assert.equal(response.headers.get('set-cookie'), m.raw);
+  }
   assert.equal((await call('/api/saya', { name: 'Sari W', seat: 3 }, { cookie: m.cookie })).body.user.seat, 3);
   await call('/api/keluar', {}, { cookie: m.cookie }); assert.equal(await me(m.cookie), null); assert.equal((await me(d.cookie)).name, 'Sari W');
 });
@@ -227,5 +231,5 @@ test('autentikasi ekstensi Chrome & Safari memakai tiket sekali pakai', async ()
   assert.match(pop.headers.get('content-security-policy'), /frame-ancestors [^;]*safari-web-extension:\/\/\*/);
   const ver = await fetch(`http://${base}/api/ext/version`);
   assert.equal(ver.status, 200);
-  assert.equal((await ver.json()).version, '1.1.4');
+  assert.equal((await ver.json()).version, '1.1.6');
 });

@@ -78,16 +78,22 @@ async function syncFromOpenTab(server) {
 async function api(server, path, opts = {}) {
   const stored = await getAuth(server);
   let r = await rawApi(server, path, opts, stored?.token || null);
-  const needsSync = r.status === 401 || (path === '/api/ext/me' && r.ok && !r.body?.user);
+  const needsSync = r.status === 401 || (path === '/api/ext/me' && r.ok && r.body?.user === null);
   if (needsSync) {
-    if (stored?.token) await saveAuth(server, null);
     const freshToken = await syncFromOpenTab(server);
     if (freshToken) r = await rawApi(server, path, opts, freshToken);
+    else if (stored?.token && (await getAuth(server))?.token === stored.token) await saveAuth(server, null);
   }
   return r;
 }
 
 const waitingLogin = new Set();
+
+ext.runtime.onInstalled.addListener(async ({ reason }) => {
+  if (reason !== 'update') return;
+  const server = await getServer();
+  if (!(await getAuth(server))?.token) await syncFromOpenTab(server);
+});
 
 function notifyWaiting(user) {
   if (!user || !waitingLogin.size) return;
@@ -201,7 +207,7 @@ async function handleMessage(msg, sender) {
 
     case 'OPEN_LOGIN': {
       if (tabId != null) waitingLogin.add(tabId);
-      const url = `${server}/sign-in?next=%2Faccount`;
+      const url = `${server}/account`;
       await tabsCreate({ url, active: true });
       return { ok: true };
     }

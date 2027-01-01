@@ -38,7 +38,7 @@ function paintUser(user, server = location.origin) {
     akunBtn.textContent = 'Masuk';
     akunBtn.title = 'Masuk ke akun Sebelahan';
     akunBtn.classList.add('masuk');
-    akunBtn.onclick = () => openUrl(`${server}/sign-in?next=%2Fstart`);
+    akunBtn.onclick = () => openUrl(`${server}/start`);
     aksi.hidden = true;
   }
 }

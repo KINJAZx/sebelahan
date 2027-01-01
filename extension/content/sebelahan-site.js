@@ -10,10 +10,11 @@ async function syncSiteAuth(force = false) {
     const meRes = await fetch('/api/saya', { credentials: 'same-origin' });
     if (!meRes.ok) return { ok: false, user: null };
     const { user } = await meRes.json();
-    if (!user) {
+    if (user === null) {
       await sendMsg({ type: 'SAVE_EXT_AUTH', server: location.origin, user: null, token: null });
       return { ok: true, user: null };
     }
+    if (!user?.id) return { ok: false, user: null };
     if (!force) {
       const cek = await sendMsg({ type: 'CHECK_EXT_AUTH', server: location.origin, userId: user.id });
       if (cek?.valid) return { ok: true, user };
@@ -21,8 +22,9 @@ async function syncSiteAuth(force = false) {
     const sesRes = await fetch('/api/ext/session', { method: 'POST', credentials: 'same-origin' });
     if (!sesRes.ok) return { ok: false, user: null };
     const { user: u, token } = await sesRes.json();
-    await sendMsg({ type: 'SAVE_EXT_AUTH', server: location.origin, user: u || null, token: token || null });
-    return { ok: true, user: u || null, token: token || null };
+    if (!u?.id || !token) return { ok: false, user: null };
+    await sendMsg({ type: 'SAVE_EXT_AUTH', server: location.origin, user: u, token });
+    return { ok: true, user: u, token };
   } catch {
     return { ok: false, user: null };
   }

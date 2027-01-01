@@ -45,7 +45,7 @@ const G = 'https://translate.google.com https://translate.googleapis.com https:/
 };
 const longgarkan = (csp, izin) => csp.split('; ').map((d) => (izin[d.split(' ')[0]] ? `${d} ${izin[d.split(' ')[0]]}` : d)).join('; ');
 const CSP_TERJEMAH = longgarkan(CSP.replace("frame-ancestors 'none'", "frame-ancestors 'self'"), LONGGAR);
-const EXT_VERSION = '1.1.4';
+const EXT_VERSION = '1.1.6';
 const EXT_PROVIDERS = [
   'https://www.netflix.com', 'https://www.youtube.com', 'https://m.youtube.com', 'https://music.youtube.com',
   'https://www.disneyplus.com', 'https://www.hotstar.com', 'https://www.apps.disneyplus.com', 'https://apps.disneyplus.com',
@@ -340,7 +340,11 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
         const html = (await readFile(path.join(ROOT, 'web', p === '/ext-sidebar' ? 'ext-sidebar.html' : 'ext-popup.html'), 'utf8')).replaceAll('{{merek}}', MEREK);
         return res.writeHead(200, { 'content-type': TYPES['.html'], 'cache-control': 'private, no-store' }).end(req.method === 'HEAD' ? undefined : html);
       }
-      if (p === '/api/saya') return json(res, 200, { user: await userOf(req) });
+      if (p === '/api/saya') {
+        const user = await userOf(req);
+        if (user) setCookie(res, cookieOf(req));
+        return json(res, 200, { user });
+      }
       if (p === '/api/kabar' || p === '/api/teman') {
         const user = await userOf(req);
         if (!user) return json(res, 401, { error: `Masuk ke ${MEREK} dulu.` });
@@ -367,6 +371,7 @@ export function createApp({ env = process.env, now = Date.now, log = console, go
       const page = PAGES.find(([re]) => re.test(p));
       if (page) {
         const user = await userOf(req);
+        if (user) setCookie(res, cookieOf(req));
         if (page[2] && !user) return res.writeHead(302, { location: `/sign-in?next=${encodeURIComponent(req.url)}`, 'cache-control': 'no-store' }).end();
         return await servePage(req, res, page[1], user);
       }

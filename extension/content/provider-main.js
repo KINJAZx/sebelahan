@@ -150,7 +150,10 @@ if (adapter) {
     setDocked(true);
   }
 
-  function unmountSidebar() {
+  function leaveParty(resume = false) {
+    sendMsg({ type: 'SET_TAB_STATE', state: null });
+    redirecting = false;
+    const player = controller?.adapter;
     clearTimeout(fallbackTimer);
     controller?.destroy();
     controller = null;
@@ -160,6 +163,10 @@ if (adapter) {
     setDocked(false);
     sidebarHost?.remove(); sidebarHost = null; sidebarFrame = null;
     if (reopenBtn) reopenBtn.hidden = true;
+    if (resume && player && adapter.currentVideo()) {
+      const snapshot = player.read();
+      if (snapshot.ready && !snapshot.playing && !snapshot.ended) player.play().catch(() => {});
+    }
     scanNow();
   }
 
@@ -191,12 +198,12 @@ if (adapter) {
   async function redirectToFilm(video) {
     if (redirecting || !video?.url || !video.videoId || video.service !== adapter.id) return;
     const cur = adapter.currentVideo();
-    if (cur && cur.videoId === video.videoId) return;
+    if (!cur || cur.videoId === video.videoId) return;
     redirecting = true;
     if (activeState?.room) {
       await sendMsg({ type: 'SET_TAB_STATE', state: { ...activeState, mode: 'active', url: video.url, title: video.title || activeState.title || '', fresh: false } });
     }
-    location.assign(video.url);
+    if (redirecting && activeState && adapter.currentVideo()?.videoId === cur.videoId) location.assign(video.url);
   }
 
   async function handleCreateClick(anchor, btn) {
@@ -324,15 +331,11 @@ if (adapter) {
       return;
     }
     if (state.mode === 'active' && state.room) {
+      if (!cur?.videoId) return leaveParty();
       activeState = state;
       isHost = state.role === 'host';
       const stateHit = state.url ? resolveVideo(state.url) : null;
       if (stateHit?.videoId && stateHit.service === adapter.id) {
-        if (!cur?.videoId) {
-          // Tab masih di beranda /browse padahal party sudah punya film -> langsung alihkan ke filmnya.
-          redirectToFilm({ ...stateHit, title: state.title || '' });
-          return;
-        }
         if (cur.videoId !== stateHit.videoId) {
           if (state.role === 'host') {
             // Host sengaja berpindah ke film/episode baru -> perbarui state tab agar semua tamu ikut beralih saat tersambung.
@@ -371,10 +374,12 @@ if (adapter) {
 
   async function onUrlChange() {
     if (location.href === lastUrl) return;
+    const wasWatching = resolveVideo(lastUrl)?.videoId || currentVideoId;
     lastUrl = location.href;
     redirecting = false;
     scheduleScan();
     const cur = adapter.currentVideo();
+    if (wasWatching && !cur && activeState) return leaveParty();
     if (activeState?.mode === 'pendingCreate' && cur?.videoId) {
       await checkTabState();
       return;
@@ -405,8 +410,6 @@ if (adapter) {
       postSidebar({ action: 'resTicket', reqId: m.reqId, ticket: r.ok ? r.ticket : null });
     } else if (m.action === 'openLogin') {
       sendMsg({ type: 'OPEN_LOGIN', server: activeState?.server || DEFAULT_SERVER });
-    } else if (m.action === 'clearState') {
-      sendMsg({ type: 'SET_TAB_STATE', state: null });
     } else if (m.action === 'hide') {
       setDocked(false);
     } else if (m.action === 'unblock') {
@@ -432,8 +435,7 @@ if (adapter) {
           sendMsg({ type: 'SET_TAB_STATE', state: activeState });
         }
         postSidebar({ action: 'send', msg: { t: 'video', url: cur.url, title: cur.title } });
-      } else if (m.video?.videoId && m.video.service === adapter.id && (!cur || cur.videoId !== m.video.videoId)) {
-        // 2. Tamu (atau tab masih di beranda /browse) -> langsung alihkan otomatis ke film yang sedang ditonton party!
+      } else if (cur && m.video?.videoId && m.video.service === adapter.id && cur.videoId !== m.video.videoId) {
         redirectToFilm(m.video);
         return;
       }
@@ -455,7 +457,7 @@ if (adapter) {
         controller?.setPlayback(m.playback, { force: true });
       }
     } else if (m.action === 'ended' && m.reason === 'leave') {
-      unmountSidebar();
+      leaveParty(true);
     }
   });
 
@@ -486,6 +488,9 @@ if (adapter) {
   mo.observe(document.documentElement, { childList: true, subtree: true });
   setInterval(onUrlChange, 700);
   window.addEventListener('popstate', onUrlChange);
+  window.addEventListener('pageshow', event => {
+    if (event.persisted && !adapter.currentVideo()) leaveParty();
+  });
   document.addEventListener('fullscreenchange', scanNow);
 
   scanNow();

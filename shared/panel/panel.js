@@ -180,14 +180,16 @@ export class Panel extends EventTarget {
       const art = el('div', { className: 'nb-art' }), name = el('span', { className: 'nb-name', asli: true }), flag = el('span', { className: 'nb-flag' });
       const camBadge = el('span', { className: 'nb-badge nb-cam' }), micBadge = el('span', { className: 'nb-badge nb-mic' });
       const badges = el('div', { className: 'nb-badges' }, camBadge, micBadge);
-      const li = el('li', { data: { id } }, el('div', { className: 'nb-frame' }, art, video, badges), audio, name, flag);
+      const li = el('li', { data: { id } }, el('div', { className: 'nb-frame' }, art, video), audio, name, flag, badges);
       const menu = el('button', { type: 'button', className: 'nb-orang', hidden: true, onclick: () => this.openPerson(id) }); li.firstElementChild.append(menu);
       t = { li, video, audio, art, name, flag, cam: camBadge, mic: micBadge, menu }; this.tiles.set(id, t); this.seats.append(li);
     }
     const mine = id === this.me, cam = mine ? !!this.mesh?.cam : !!m.cam, mic = mine ? !!this.mesh?.mic : !!m.mic;
     if (t.seat !== m.seat) { t.art.replaceChildren(seat(m.seat)); t.seat = m.seat; }
-    t.name.textContent = mine ? 'Kamu' : m.name; t.name.translate = mine;
-    t.flag.textContent = !m.online ? 'Offline' : m.ad ? 'Menonton iklan' : m.buffering ? 'Memuat' : m.host ? 'Host' : '';
+    t.name.textContent = m.name || 'Kamu';
+    t.name.title = mine ? `${t.name.textContent} (Kamu)` : t.name.textContent;
+    t.li.classList.toggle('is-host', m.host);
+    t.flag.textContent = !m.online ? 'Offline' : m.ad ? 'Menonton iklan' : m.buffering ? 'Memuat' : m.host ? 'Host' : mine ? 'Kamu' : '';
     t.menu.hidden = mine || !this.teman; t.menu.setAttribute('aria-label', `Pilihan untuk ${m.name}`);
     t.li.classList.toggle('is-off', !m.online);
     t.cam.dataset.on = String(cam);
