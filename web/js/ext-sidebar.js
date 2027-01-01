@@ -67,6 +67,7 @@ function mountPanel(id) {
     getTicket,
     requireFilm: true,
     openLogin: () => postHost({ action: 'openLogin' }),
+    openPermission: (kind) => postHost({ action: 'openPermission', kind }),
     tutup: () => postHost({ action: 'hide' }),
   });
   panel
@@ -105,6 +106,7 @@ function showAuthNeeded() {
     getTicket,
     requireFilm: true,
     openLogin: () => postHost({ action: 'openLogin' }),
+    openPermission: (kind) => postHost({ action: 'openPermission', kind }),
     tutup: () => postHost({ action: 'hide' }),
   });
   panel.showCover(

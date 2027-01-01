@@ -20,9 +20,9 @@ export class Panel extends EventTarget {
    * @param tutup  bila diisi, panel punya tombol untuk menutupnya
    * @param teman  false di panel contoh: tanpa menu orang dan undangan teman
    */
-  constructor({ root, server, openLogin, teman = true, tutup = null, getTicket = null, requireFilm = false }) {
+  constructor({ root, server, openLogin, openPermission = null, teman = true, tutup = null, getTicket = null, requireFilm = false }) {
     super();
-    Object.assign(this, { root, server, openLogin, teman, tutup, getTicket, requireFilm }); this.hub = new Map(); this.friends = null;
+    Object.assign(this, { root, server, openLogin, openPermission, teman, tutup, getTicket, requireFilm }); this.hub = new Map(); this.friends = null;
     this.members = new Map(); this.tiles = new Map(); this.me = null; this.room = null; this.locked = false; this.typers = new Map(); this.unread = 0; this.hasFilm = !requireFilm;
     this.build();
   }
@@ -73,6 +73,17 @@ export class Panel extends EventTarget {
     };
     this.root.addEventListener('pointerdown', unlockMedia);
     this.root.addEventListener('keydown', unlockMedia);
+    // Saat kembali ke tab/jendela di Chrome, Edge, Firefox, Safari, atau HP, lanjutkan video & suara teman yang sempat dijeda latar belakang.
+    this.onWake = () => {
+      if (this.ended || document.hidden) return;
+      for (const [id, t] of this.tiles) {
+        if (id === this.me) { if (t.video.srcObject && t.video.paused) t.video.play().catch(() => {}); continue; }
+        if (t.video.srcObject && t.video.paused) t.video.play().catch(() => {});
+        if (t.audio.srcObject && t.audio.paused) this.playAudio(t.audio);
+      }
+    };
+    document.addEventListener('visibilitychange', this.onWake);
+    window.addEventListener('focus', this.onWake);
     this.paintTools();
   }
 
@@ -160,7 +171,10 @@ export class Panel extends EventTarget {
   }
   finish(reason) {
     if (this.ended) return;
-    this.ended = true; this.endReason = reason; this.closeSheet(false); this.stopMeters(); this.mesh?.close(); this.conn?.stop(reason); this.emit('ended', reason);
+    this.ended = true; this.endReason = reason; this.closeSheet(false); this.stopMeters();
+    clearTimeout(this.pindahTimer);
+    if (this.onWake) { document.removeEventListener('visibilitychange', this.onWake); window.removeEventListener('focus', this.onWake); }
+    this.mesh?.close(); this.conn?.stop(reason); this.emit('ended', reason);
   }
   leave() { this.finish('leave'); this.showCover('Kamu keluar dari party', 'Partynya masih berjalan selama ada yang menonton.', 'Kembali ke party', () => this.emit('retry')); }
 
@@ -360,10 +374,10 @@ export class Panel extends EventTarget {
       return;
     }
 
-    const AC = this.root.ownerDocument?.defaultView?.AudioContext || globalThis.AudioContext;
+    const AC = globalThis.AudioContext || this.root.ownerDocument?.defaultView?.AudioContext;
     if (!AC) return;
     try {
-      this.voiceCtx ||= new AC();
+      if (!this.voiceCtx || this.voiceCtx.state === 'closed') this.voiceCtx = new AC();
       if (this.voiceCtx.state === 'suspended') this.voiceCtx.resume().catch(() => {});
       const src = this.voiceCtx.createMediaStreamSource(new MediaStream([aTrack]));
       const analyser = this.voiceCtx.createAnalyser();
@@ -388,9 +402,23 @@ export class Panel extends EventTarget {
     if (this.voiceCtx) { this.voiceCtx.close().catch(() => {}); this.voiceCtx = null; }
   }
 
-  /** Setelah panel berpindah jendela: gambar dan suara diputar lagi, dan obrolan kembali ke bawah. */
+  /** Setelah panel berpindah jendela (Chrome Document PiP / jendela samping): gambar dan suara diputar lagi, dan obrolan kembali ke bawah. */
   pindah() {
     this.playAll();
+    clearTimeout(this.pindahTimer);
+    this.pindahTimer = setTimeout(() => {
+      if (this.ended) return;
+      for (const [id, t] of this.tiles) {
+        const vTr = t.video.srcObject?.getVideoTracks()?.[0];
+        if (vTr && vTr.readyState === 'live' && (t.video.paused || t.video.videoWidth === 0)) {
+          t.video.srcObject = new MediaStream([vTr]);
+          t.video.muted = true;
+          t.video.play().catch(() => {});
+        }
+        if (id !== this.me && t.audio.srcObject && t.audio.paused) this.playAudio(t.audio);
+      }
+      this.log.scrollTop = this.log.scrollHeight;
+    }, 180);
     this.log.scrollTop = this.log.scrollHeight;
   }
 
@@ -405,7 +433,14 @@ export class Panel extends EventTarget {
     // Pertanyaan izin hanya muncul di halaman, bukan di jendela melayang.
     if (this.root.ownerDocument !== document && !this.mesh[kind]) { const izin = await navigator.permissions?.query({ name: kind === 'mic' ? 'microphone' : 'camera' }).catch(() => null); if (izin?.state === 'prompt') this.tell(`Buka tab ${MEREK} untuk mengizinkan ${kind === 'mic' ? 'mikrofon' : 'kamera'}.`, 10_000); }
     try { await this.mesh?.toggle(kind, !this.mesh[kind]); } catch (err) {
-      this.tell(mediaProblem(err, kind));
+      let inFrame = false;
+      try { inFrame = window.self !== window.top; } catch { inFrame = true; }
+      const msg = mediaProblem(err, kind, { inFrame });
+      if (err?.name === 'NotAllowedError' && inFrame && this.openPermission) {
+        this.tellAction(msg, 'Izinkan di Sebelahan', () => this.openPermission(kind), 10_000);
+      } else {
+        this.tell(msg, 7000);
+      }
     }
     btn.disabled = false; done();
   }
@@ -512,6 +547,13 @@ export class Panel extends EventTarget {
   }
   flash() { this.copyBtn.replaceChildren(icon('check')); this.tell('Link undangan tersalin.'); clearTimeout(this.flashT); this.flashT = setTimeout(() => { this.copyBtn.replaceChildren(icon('link')); }, 2000); }
   tell(text, ms = 5000) { this.note.textContent = text; this.note.hidden = false; clearTimeout(this.noteT); this.noteT = setTimeout(() => { this.note.hidden = true; }, ms); }
+  tellAction(text, label, fn, ms = 9000) {
+    const btn = el('button', { type: 'button', className: 'nb-note-btn', textContent: label, onclick: () => { this.note.hidden = true; fn(); } });
+    this.note.replaceChildren(el('span', { textContent: text }), btn);
+    this.note.hidden = false;
+    clearTimeout(this.noteT);
+    this.noteT = setTimeout(() => { this.note.hidden = true; }, ms);
+  }
   showCover(head, text, action, fn) {
     this.cover.replaceChildren(el('h2', { textContent: head }), el('p', { textContent: text }), ...(action ? [el('button', { type: 'button', className: 'nb-go', textContent: action, onclick: fn })] : []));
     this.cover.hidden = false;

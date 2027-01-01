@@ -469,11 +469,14 @@ export class Mesh extends EventTarget {
   }
 }
 
-export function mediaProblem(err, kind) {
+export function mediaProblem(err, kind, { inFrame = false } = {}) {
   const what = kind === 'cam' ? 'kamera' : 'mikrofon';
   console.warn('[party] media gagal:', kind, err?.name, err?.constraint || '', err?.message || '');
   switch (err?.name) {
-    case 'NotAllowedError': return `Browser memblokir ${what}. Izinkan lewat ikon di sebelah kiri kolom alamat, lalu coba lagi.`;
+    case 'NotAllowedError':
+      return inFrame
+        ? `Browser memblokir ${what} di dalam tab ini. Buka halaman Sebelahan untuk mengizinkan ${what}, lalu coba lagi.`
+        : `Browser memblokir ${what}. Izinkan lewat ikon di sebelah kiri kolom alamat, lalu coba lagi.`;
     case 'NotFoundError': case 'OverconstrainedError': return `${what[0].toUpperCase() + what.slice(1)} tidak ditemukan. Sambungkan dulu, lalu coba lagi.`;
     case 'NotReadableError': case 'AbortError': return `Aplikasi lain sedang memakai ${what}. Tutup aplikasinya, lalu coba lagi.`;
     case 'SecurityError': return `${what[0].toUpperCase() + what.slice(1)} hanya bisa dipakai di alamat aman (https).`;

@@ -102,7 +102,7 @@ function start() {
     .on('retry', start);
   panel.start({ t: 'join', room: id });
 }
-main.addEventListener('click', () => control.unblock());
+main.addEventListener('click', () => { control.unblock(); panel?.playAll?.(); });
 
 const full = el('button', { type: 'button', className: 'penuh', title: 'Layar penuh', attrs: { 'aria-label': 'Layar penuh' }, onclick: () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()) }, icon('full'));
 document.getElementById('alat').append(tombolSisi, tombolGanti, ...(document.fullscreenEnabled ? [full] : [])); hitung(0); alat();

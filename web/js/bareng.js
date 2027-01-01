@@ -74,7 +74,7 @@ export class Bareng {
     this.suara = nada.map(([kapan, hz]) => { const o = a.createOscillator(), g = a.createGain(), t = a.currentTime + kapan; o.frequency.value = hz; g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.22); o.connect(g).connect(a.destination); o.start(t); o.stop(t + 0.24); return o; });
   }
   diam() { for (const o of this.suara) try { o.stop(); } catch { /* sudah selesai */ } this.suara = []; }
-  siapkanBunyi() { this.audio ||= new AudioContext(); if (this.audio.state === 'suspended') this.audio.resume(); }
+  siapkanBunyi() { this.audio ||= new AudioContext(); if (this.audio.state === 'suspended') this.audio.resume(); this.panel()?.playAll?.(); }
 
   // --- Jam bersama, dipakai di halaman dan di sidebar melayang
   buatJam() {

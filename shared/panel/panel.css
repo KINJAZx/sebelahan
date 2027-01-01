@@ -135,7 +135,9 @@
 .nb .nb-tool:last-child:hover { background: rgb(255 92 46 / .18); color: #FFB199; }
 .nb .nb-tool[aria-pressed="true"] { background: var(--petromaks); color: var(--tinta); }
 .nb-tool:focus-visible { outline-offset: -3px !important; }
-.nb-note { position: absolute; left: 14px; right: 14px; bottom: 84px; padding: 12px 14px !important; border-radius: 12px; background: var(--kain); color: var(--tinta); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; z-index: 3; box-shadow: 0 12px 30px rgb(0 0 0 / .45); }
+.nb-note { position: absolute; left: 14px; right: 14px; bottom: 84px; padding: 12px 14px !important; border-radius: 12px; background: var(--kain); color: var(--tinta); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; z-index: 3; box-shadow: 0 12px 30px rgb(0 0 0 / .45); display: flex; flex-direction: column; gap: 8px; }
+.nb .nb-note-btn { align-self: flex-start; padding: 7px 12px; border-radius: 8px; background: var(--kursi); color: var(--tinta); font-size: 13px; font-weight: 700; }
+.nb .nb-note-btn:hover { background: #FF7A52; }
 .nb-aksi { display: flex; flex: none; gap: 6px; }
 .nb .nb-tutup { width: 36px; height: 40px; margin-inline-end: -6px; padding: 0; display: grid; place-items: center; border-radius: 10px; background: none; color: inherit; } .nb .nb-tutup:hover { background: var(--lapangan); } .layang .nb .nb-tutup, .layang.nb .nb-tutup { display: none; }
 .nb .nb-ajak { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border-radius: 10px; background: var(--lapangan); color: var(--petromaks); } .nb .nb-ajak:hover { background: #5C1A2B; }

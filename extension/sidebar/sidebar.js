@@ -1,4 +1,5 @@
-// Sidebar Ekstensi Sebelahan: menjalankan Panel asli (chat, teman, salin link, kamera, mic) + menjembatani sinkronisasi ke tab provider.
+// Sidebar Cadangan Ekstensi Sebelahan (Chrome, Edge, Brave, & Safari):
+// Menjalankan Panel asli (chat, teman, salin link, kamera, mic, izin media) dengan paritas penuh terhadap sidebar live.
 import { DEFAULT_SERVER, sendMsg } from '../lib/api.js';
 import { Panel } from '../../shared/panel/panel.js';
 import { serviceById } from '../../shared/services.js';
@@ -33,6 +34,8 @@ for (const ev of ['pointerdown', 'mousedown', 'keydown', 'input', 'focusin']) {
 }
 
 let panel = null;
+let lastRemotePlayAt = 0;
+let lastRemotePlayback = null;
 
 async function getTicket() {
   const r = await sendMsg({ type: 'GET_TICKET', server });
@@ -49,16 +52,26 @@ function mountPanel(id) {
     getTicket,
     requireFilm: true,
     openLogin: () => sendMsg({ type: 'OPEN_LOGIN', server }),
+    openPermission: (kind) => sendMsg({ type: 'OPEN_URL', url: `${server}/account?izin=${encodeURIComponent(kind || 'cam')}` }),
     tutup: () => postHost({ action: 'hide' }),
   });
   panel
     .on('joined', (d) => {
       if (d.video?.service) provEl.textContent = serviceById(d.video.service)?.name || d.video.service;
+      lastRemotePlayAt = Date.now();
+      lastRemotePlayback = d.playback || null;
       postHost({ action: 'joined', ...d, isHost: panel.isHost, mayControl: panel.mayControl, serverOffset: panel.conn.clock.offset });
     })
     .on('clock', (offset) => postHost({ action: 'clock', offset }))
-    .on('playback', (d) => postHost({ action: 'playback', ...d }))
-    .on('video', (d) => postHost({ action: 'video', ...d }))
+    .on('playback', (d) => {
+      if (!d.mine) { lastRemotePlayAt = Date.now(); lastRemotePlayback = d.playback || null; }
+      postHost({ action: 'playback', ...d });
+    })
+    .on('video', (d) => {
+      lastRemotePlayAt = Date.now();
+      lastRemotePlayback = d.playback || null;
+      postHost({ action: 'video', ...d });
+    })
     .on('lock', () => postHost({ action: 'perm', isHost: panel.isHost, mayControl: panel.mayControl }))
     .on('host', () => postHost({ action: 'perm', isHost: panel.isHost, mayControl: panel.mayControl }))
     .on('chat', () => postHost({ action: 'chat' }))
@@ -78,6 +91,7 @@ function showAuthNeeded() {
     getTicket,
     requireFilm: true,
     openLogin: () => sendMsg({ type: 'OPEN_LOGIN', server }),
+    openPermission: (kind) => sendMsg({ type: 'OPEN_URL', url: `${server}/account?izin=${encodeURIComponent(kind || 'cam')}` }),
     tutup: () => postHost({ action: 'hide' }),
   });
   panel.showCover(
@@ -93,7 +107,15 @@ window.addEventListener('message', (e) => {
   const m = e.data;
   if (m.action === 'send' && panel) {
     if (m.msg?.t === 'buffering' || m.msg?.t === 'ad') return;
-    if (m.msg?.t === 'play' && !m.userGesture && (document.hasFocus() || Date.now() - lastSidebarAt < 2500)) return;
+    if (m.msg?.t === 'play' && !m.userGesture) {
+      const now = Date.now();
+      if (document.hasFocus() || now - lastSidebarAt < 2500) return;
+      if (now - lastRemotePlayAt < 3500) return;
+      if (lastRemotePlayback && m.msg.playing === lastRemotePlayback.playing) {
+        const expected = lastRemotePlayback.position + (lastRemotePlayback.playing ? Math.max(0, (panel.conn?.serverNow?.() || now) - lastRemotePlayback.at) / 1000 : 0);
+        if (Math.abs((m.msg.position || 0) - expected) < 4) return;
+      }
+    }
     panel.send(m.msg);
   }
   else if (m.action === 'tell' && panel) panel.tell(m.text);

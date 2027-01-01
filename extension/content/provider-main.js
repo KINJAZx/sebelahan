@@ -410,6 +410,12 @@ if (adapter) {
       postSidebar({ action: 'resTicket', reqId: m.reqId, ticket: r.ok ? r.ticket : null });
     } else if (m.action === 'openLogin') {
       sendMsg({ type: 'OPEN_LOGIN', server: activeState?.server || DEFAULT_SERVER });
+    } else if (m.action === 'openPermission') {
+      const srv = activeState?.server || DEFAULT_SERVER;
+      const kind = m.kind === 'mic' ? 'mic' : 'cam';
+      sendMsg({ type: 'OPEN_URL', url: `${srv}/account?izin=${kind}` });
+    } else if (m.action === 'clearState') {
+      sendMsg({ type: 'SET_TAB_STATE', state: null });
     } else if (m.action === 'hide') {
       setDocked(false);
     } else if (m.action === 'unblock') {

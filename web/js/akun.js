@@ -24,4 +24,28 @@ else {
     document.querySelector('#hapus form').replaceWith(el('p', {}, 'Pilih akun Google yang kamu pakai untuk masuk, untuk memastikan.'), el('p', { className: 'aksi' }, tombol), galat);
   }
   document.getElementById('keluar').addEventListener('click', async () => { if ((await post('/api/keluar')).ok) location.assign('/'); });
+
+  // Halaman bantu izin kamera/mikrofon first-party saat dipicu dari iframe ekstensi di Chrome/Edge/Brave/Safari.
+  const izin = new URLSearchParams(location.search).get('izin');
+  if (izin === 'cam' || izin === 'mic') {
+    const label = izin === 'cam' ? 'kamera' : 'mikrofon';
+    const kabar = el('p', { className: 'berhasil', textContent: `Menyiapkan izin ${label} untuk Sebelahan…` });
+    const minta = async () => {
+      kabar.textContent = `Meminta izin ${label}… pilih Izinkan di jendela browser.`;
+      try {
+        const s = await navigator.mediaDevices.getUserMedia(izin === 'cam' ? { video: true } : { audio: true });
+        for (const tr of s.getTracks()) tr.stop();
+        kabar.textContent = `Izin ${label} untuk Sebelahan sudah aktif! Kembali ke tab film dan tekan tombol ${izin === 'cam' ? 'Kamera' : 'Mic'}.`;
+      } catch {
+        kabar.textContent = `Browser masih menahan izin ${label}. Klik ikon di sebelah kiri kolom alamat sebelahan.com, pilih Izinkan, lalu tekan tombol di bawah.`;
+      }
+    };
+    const kotak = el('section', { className: 'kartu' },
+      el('h2', { textContent: `Izinkan ${label} untuk Sebelahan` }),
+      kabar,
+      el('p', { className: 'aksi' }, el('button', { type: 'button', className: 'tombol kecil', textContent: `Izinkan ${label} sekarang`, onclick: minta })),
+    );
+    document.querySelector('main .wadah')?.prepend(kotak);
+    minta();
+  }
 }
